@@ -112,6 +112,8 @@ app.get('/api/profile/:userId', (req, res) => {
   res.json({ user, achievements });
 });
 
+const { Readable } = require('stream');
+
 app.get('/api/audio-preview/:trackId', async (req, res) => {
   try {
     const trackId = req.params.trackId;
@@ -122,7 +124,33 @@ app.get('/api/audio-preview/:trackId', async (req, res) => {
     if (!previewUrl) {
       return res.status(404).send('Extrait introuvable');
     }
-    res.redirect(302, previewUrl);
+
+    const headers = {};
+    if (req.headers.range) {
+      headers.Range = req.headers.range;
+    }
+
+    const upstream = await fetch(previewUrl, { headers });
+    if (!upstream.ok && upstream.status !== 206) {
+      return res.redirect(302, previewUrl);
+    }
+
+    res.status(upstream.status);
+    const contentType = upstream.headers.get('content-type') || 'audio/mpeg';
+    res.setHeader('Content-Type', contentType);
+    const contentLength = upstream.headers.get('content-length');
+    if (contentLength) res.setHeader('Content-Length', contentLength);
+    const contentRange = upstream.headers.get('content-range');
+    if (contentRange) res.setHeader('Content-Range', contentRange);
+    const acceptRanges = upstream.headers.get('accept-ranges') || 'bytes';
+    res.setHeader('Accept-Ranges', acceptRanges);
+    res.setHeader('Cache-Control', 'public, max-age=300');
+
+    if (upstream.body) {
+      Readable.fromWeb(upstream.body).pipe(res);
+    } else {
+      res.end();
+    }
   } catch (err) {
     res.status(500).send('Erreur lors de la récupération de l\'extrait audio');
   }

@@ -931,8 +931,190 @@ function hideAudioPrompt() {
   }
 }
 
+let audioAnalyser = null;
+let audioSourceNode = null;
+let eqFreqData = null;
+let eqRafId = null;
+let eqPeaks = [];
+let eqSmoothed = [];
+
+function initHostEqualizer() {
+  if (audioSourceNode) return;
+  const ctx = getAudioContext();
+  if (!ctx || !audioPlayer) return;
+  try {
+    audioSourceNode = ctx.createMediaElementSource(audioPlayer);
+    audioAnalyser = ctx.createAnalyser();
+    audioAnalyser.fftSize = 256;
+    audioAnalyser.smoothingTimeConstant = 0.52;
+    audioSourceNode.connect(audioAnalyser);
+    audioAnalyser.connect(ctx.destination);
+    eqFreqData = new Uint8Array(audioAnalyser.frequencyBinCount);
+  } catch (e) {}
+}
+
+function stopHostEqualizer() {
+  if (eqRafId !== null) {
+    cancelAnimationFrame(eqRafId);
+    eqRafId = null;
+  }
+  const stage = document.getElementById('host-vinyl-stage');
+  if (stage) {
+    stage.style.boxShadow = '';
+    stage.style.borderColor = '';
+  }
+  const canvas = document.getElementById('host-neon-equalizer');
+  if (canvas) {
+    const c = canvas.getContext('2d');
+    if (c) c.clearRect(0, 0, canvas.width, canvas.height);
+  }
+}
+
+function renderHostEqualizerFrame() {
+  const canvas = document.getElementById('host-neon-equalizer');
+  if (!canvas || !views.round || !views.round.classList.contains('active')) {
+    eqRafId = null;
+    return;
+  }
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width > 0 && rect.height > 0) {
+    const targetW = Math.floor(rect.width * dpr);
+    const targetH = Math.floor(rect.height * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+  }
+
+  const c = canvas.getContext('2d');
+  if (!c || canvas.width === 0 || canvas.height === 0) {
+    eqRafId = requestAnimationFrame(renderHostEqualizerFrame);
+    return;
+  }
+
+  const w = canvas.width / dpr;
+  const h = canvas.height / dpr;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+
+  const barCount = 32;
+  if (eqPeaks.length !== barCount) {
+    eqPeaks = new Array(barCount).fill(0);
+    eqSmoothed = new Array(barCount).fill(0);
+  }
+
+  let hasSignal = false;
+  let bassEnergy = 0;
+
+  if (audioAnalyser && eqFreqData && !audioPlayer.paused) {
+    audioAnalyser.getByteFrequencyData(eqFreqData);
+    for (let i = 0; i < eqFreqData.length; i++) {
+      if (eqFreqData[i] > 2) {
+        hasSignal = true;
+        break;
+      }
+    }
+  }
+
+  const nowSec = performance.now() / 1000;
+  const baselineY = h * 0.78;
+  const maxBarH = h * 0.68;
+  const totalGap = w * 0.24;
+  const gap = totalGap / (barCount + 1);
+  const barW = (w - totalGap) / barCount;
+
+  const grad = c.createLinearGradient(0, baselineY - maxBarH, 0, baselineY);
+  grad.addColorStop(0, '#ff3366');
+  grad.addColorStop(0.35, '#a855f7');
+  grad.addColorStop(0.7, '#00f0ff');
+  grad.addColorStop(1, '#3b82f6');
+
+  const reflectGrad = c.createLinearGradient(0, baselineY, 0, h);
+  reflectGrad.addColorStop(0, 'rgba(0, 240, 255, 0.28)');
+  reflectGrad.addColorStop(1, 'rgba(0, 240, 255, 0)');
+
+  for (let i = 0; i < barCount; i++) {
+    let val = 0;
+    if (hasSignal) {
+      const minBin = 1;
+      const maxBin = Math.min(eqFreqData.length - 1, 78);
+      const t0 = i / barCount;
+      const t1 = (i + 1) / barCount;
+      const startBin = Math.floor(minBin * Math.pow(maxBin / minBin, t0));
+      const endBin = Math.max(startBin + 1, Math.floor(minBin * Math.pow(maxBin / minBin, t1)));
+
+      let sum = 0;
+      let count = 0;
+      for (let b = startBin; b <= endBin && b < eqFreqData.length; b++) {
+        sum += eqFreqData[b];
+        count++;
+      }
+      const avg = count > 0 ? sum / (count * 255) : 0;
+      const freqBoost = 0.65 + t0 * 0.75;
+      const gated = Math.max(0, avg * freqBoost - 0.14) / 0.86;
+      val = Math.pow(Math.min(1, gated), 1.45);
+    } else if (!audioPlayer.paused && audioPlayer.src && audioPlayer.src !== SILENT_AUDIO) {
+      val = 0.08 + 0.42 * Math.pow(Math.abs(Math.sin(nowSec * 6.0 + i * 0.45)) * Math.abs(Math.cos(nowSec * 3.8 - i * 0.25)), 1.4);
+    }
+
+    eqSmoothed[i] = eqSmoothed[i] * 0.28 + val * 0.72;
+    const norm = Math.max(0.025, Math.min(1, eqSmoothed[i]));
+
+    if (i < 6) bassEnergy += norm;
+
+    const barH = norm * maxBarH;
+    const x = gap + i * (barW + gap);
+    const y = baselineY - barH;
+    const radius = Math.min(barW / 2, 5);
+
+    if (barH > eqPeaks[i]) {
+      eqPeaks[i] = barH;
+    } else {
+      eqPeaks[i] = Math.max(barH, eqPeaks[i] - 2.1);
+    }
+
+    c.save();
+    c.shadowColor = norm > 0.65 ? '#ff3366' : '#00f0ff';
+    c.shadowBlur = 10 + norm * 12;
+    c.fillStyle = grad;
+    c.beginPath();
+    c.roundRect(x, y, barW, barH, [radius, radius, 2, 2]);
+    c.fill();
+    c.restore();
+
+    const peakY = baselineY - eqPeaks[i] - 4;
+    c.fillStyle = '#ffffff';
+    c.fillRect(x, Math.max(4, peakY), barW, 2.5);
+
+    const reflH = Math.min(h - baselineY - 2, barH * 0.28);
+    c.fillStyle = reflectGrad;
+    c.fillRect(x, baselineY + 2, barW, reflH);
+  }
+
+  const avgBass = bassEnergy / 6;
+  const stage = document.getElementById('host-vinyl-stage');
+  if (stage) {
+    const glowAlpha = (0.18 + avgBass * 0.42).toFixed(2);
+    stage.style.boxShadow = `0 0 ${Math.round(18 + avgBass * 28)}px rgba(0, 240, 255, ${glowAlpha})`;
+  }
+
+  eqRafId = requestAnimationFrame(renderHostEqualizerFrame);
+}
+
+function startHostEqualizer() {
+  initHostEqualizer();
+  if (eqRafId === null) {
+    eqRafId = requestAnimationFrame(renderHostEqualizerFrame);
+  }
+}
+
 audioPlayer.addEventListener('playing', () => {
   hideAudioPrompt();
+  if (views.round && views.round.classList.contains('active')) {
+    startHostEqualizer();
+  }
 });
 
 audioPlayer.addEventListener('error', () => {
@@ -1360,6 +1542,7 @@ socket.on('game_start_error', (data) => {
 
 socket.on('round_start_host', (data) => {
   hideCountdownOverlay();
+  stopHostEqualizer();
   audioPlayer.loop = false;
   if (audioFadeInterval) {
     clearInterval(audioFadeInterval);
@@ -1574,6 +1757,7 @@ function startRoundTimer(durationSeconds) {
 
 socket.on('round_ended_host', (data) => {
   if (roundTimerInterval) clearInterval(roundTimerInterval);
+  stopHostEqualizer();
   hideAudioPrompt();
   playRevealSfx();
   const skipBtn = document.getElementById('skip-round-btn');
@@ -1736,6 +1920,7 @@ function renderLeaderboard(leaderboard) {
 socket.on('game_over_host', (data) => {
   audioPlayer.loop = false;
   if (roundTimerInterval) clearInterval(roundTimerInterval);
+  stopHostEqualizer();
   if (audioFadeInterval) {
     clearInterval(audioFadeInterval);
     audioFadeInterval = null;
@@ -1887,6 +2072,7 @@ document.getElementById('replay-btn').addEventListener('click', () => {
 
 socket.on('back_to_lobby', (data) => {
   hideCountdownOverlay();
+  stopHostEqualizer();
   audioPlayer.loop = false;
   if (roundTimerInterval) {
     clearInterval(roundTimerInterval);
