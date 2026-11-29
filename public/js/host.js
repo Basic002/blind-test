@@ -2256,11 +2256,27 @@ const SOUNDBOARD_EMOJIS = {
   bonk: '🏏',
   winxp: '❌',
   wow: '✨',
-  emotional: '💔',
+  oof: '💀',
   airhorn: '📢',
   sadviolin: '🎻',
   rizz: '😏',
-  tacobell: '🔔'
+  tacobell: '🔔',
+  cheh: '😈',
+  ah: '😲',
+  amongus: '📮',
+  fart: '💨',
+  huh: '🐱',
+  fbi: '🚔',
+  siuuu: '⚽',
+  omg: '😱',
+  applause: '👏',
+  metalpipe: '🔧',
+  eddy: '🧠',
+  pasfaux: '👑',
+  cestfrancais: '🇫🇷',
+  cetaisur: '🔥',
+  boulenoire: '⚫',
+  honteux: '🤬'
 };
 
 function spawnSoundboardOverlay(data) {

@@ -436,7 +436,7 @@ io.on('connection', (socket) => {
       const soundId = payload && typeof payload.soundId === 'string' ? payload.soundId.trim() : '';
       if (!soundId) return;
 
-      const allowedSounds = ['vineboom', 'bruh', 'bonk', 'winxp', 'wow', 'emotional', 'airhorn', 'sadviolin', 'rizz', 'tacobell'];
+      const allowedSounds = ['vineboom', 'bruh', 'bonk', 'winxp', 'wow', 'oof', 'airhorn', 'sadviolin', 'rizz', 'tacobell', 'cheh', 'ah', 'amongus', 'fart', 'huh', 'fbi', 'siuuu', 'omg', 'applause', 'metalpipe', 'eddy', 'pasfaux', 'cestfrancais', 'cetaisur', 'boulenoire', 'honteux'];
       if (!allowedSounds.includes(soundId)) return;
 
       const room = roomManager.getRoomBySocket(socket.id);
