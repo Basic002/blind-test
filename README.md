@@ -1,4 +1,4 @@
-# 🎶 Blind-Test Party Web
+# 🎶 Melovix — Blind-Test Party Web
 
 Application web de Blind-Test multijoueur en temps réel avec **Écran Hôte (TV/PC)** et **Manettes Joueurs (Smartphones)** inspirée de l'esprit festif de Jackbox, Kahoot et Gartic Phone.
 
@@ -28,20 +28,23 @@ Application web de Blind-Test multijoueur en temps réel avec **Écran Hôte (TV
 - **Serveur (Node.js + Express + Socket.IO)** :
   - Arbitre la partie en temps réel, synchronise les chronomètres, valide les réponses et calcule les points.
   - Gestion sécurisée des comptes, des sessions, de la progression (XP, niveaux) et des succès.
+  - **Reconnexion instantanée** : jeton de session par joueur avec délai de grâce (3 minutes en partie, 15s en salle d'attente) pour retrouver son score, ses vies et la manche en cours après un rafraîchissement ou une coupure réseau.
   - Détection automatique de l'IP Wi-Fi/Ethernet locale pour une connexion mobile instantanée sans configuration.
 - **Écran Hôte (TV / PC)** :
-  - Diffuse le flux audio Deezer (extraits de 30 secondes).
-  - Affiche le code du salon et le QR code de connexion rapide.
-  - Visualisation en direct : vinyle animé, compte à rebours circulaire, état de réponse des joueurs et pseudos complets.
+  - Diffuse le flux audio Deezer (extraits de 30 secondes) et la musique d'ambiance du salon.
+  - Compte à rebours de départ style **Mario Kart** (feux tricolores + signaux sonores).
+  - Visualisation en direct : vinyle animé, compte à rebours circulaire, réactions flottantes et bruitages mèmes de la boîte à sons.
   - Révèle la pochette d'album, le titre, l'artiste et le classement dynamique entre chaque manche.
-  - Célèbre les gagnants sur un podium final avec feux d'artifice de confettis.
-  - Contrôle total pour l'hôte : personnalisation de la durée (10s, 20s, 30s), du nombre de manches (5 à 20) et possibilité d'interrompre une partie en cours pour revenir au salon.
+  - Célèbre les gagnants sur un podium final avec distinctions, graphique d'évolution des scores et feux d'artifice de confettis.
+  - Contrôle total pour l'hôte : choix du mode de jeu (**Classique**, **Équipes** 2 ou 4, **Survie Battle Royale**), durée (10s, 20s, 30s) et nombre de manches (5 à 20).
 - **Manette Joueur (Smartphone)** :
-  - Interface tactile ultra-réactive conçue pour mobile avec design moderne et fluide.
-  - 4 grands boutons colorés sans spoil de la bonne réponse.
-  - Retour haptique (vibrations) et indicateurs de série (*streak* 🔥).
+  - Interface tactile ultra-réactive conçue pour mobile avec **anti-veille écran** automatique (`Wake Lock API`).
+  - **Selfies & 10 filtres déformants** en temps réel (Gros Nez, Mégamind, Tourbillon, Chonky Wide, Girafe, Symétrie, Pixel 8-Bit...).
+  - **Boîte à Sons (10 mèmes iconiques)** utilisable en salle d'attente et sur le podium de fin de partie (son joué directement sur l'écran hôte).
+  - Réactions animées en direct, retour haptique (vibrations) et indicateurs de série (*streak* 🔥).
   - Notifications toasts en direct lors des gains de succès ou montées de niveau.
-  - **Zéro décalage audio** : aucun son n'est joué sur les smartphones, tout provient du système sonore de l'écran hôte.
+- **Interface Ordinateur** :
+  - Curseur néon personnalisé haute fluidité avec traînée de fumée rendue sur `<canvas>` (désactivé automatiquement sur écrans tactiles).
 
 ---
 
@@ -138,20 +141,29 @@ blind-test/
 │   │   ├── themes.js          # Configuration des thèmes & playlists Deezer
 │   │   ├── levels.js          # Courbe d'XP, titres et badges sans limite de niveau
 │   │   ├── achievements.js    # Définition des 16 succès et récompenses
-│   │   ├── animeCatalog.js    # Catalogue et associations des génériques d'animés
-│   │   └── disneyCatalog.js   # Catalogue et associations des films Disney
+│   │   ├── animeCatalog.js    # Catalogue des génériques d'animés
+│   │   ├── disneyCatalog.js   # Catalogue des films Disney
+│   │   ├── cinemaCatalog.js   # Catalogue des bandes originales de films
+│   │   ├── seriesCatalog.js   # Catalogue des génériques de séries TV
+│   │   └── gamingCatalog.js   # Catalogue des musiques de jeux vidéo
 │   ├── middleware/
 │   │   └── rateLimiter.js     # Limiteur de débit à fenêtre glissante anti force-brute
 │   └── services/
 │       ├── deezerService.js   # Client Deezer API avec mise en cache et filtrage audio
-│       ├── roomManager.js     # Gestion des salons, manches, scores et chronomètres
+│       ├── roomManager.js     # Gestion des salons, reconnexions, manches et scores
 │       └── accountManager.js  # Gestion des comptes, PBKDF2, sessions et progression XP
 ├── public/
+│   ├── logo.svg               # Logo vectoriel Melovix
 │   ├── css/
-│   │   └── style.css          # Design sombre moderne, responsive et composants UI
+│   │   └── style.css          # Design sombre néon moderne, responsive et composants UI
+│   ├── sounds/                # 10 bruitages mèmes MP3 pour la boîte à sons
 │   ├── js/
-│   │   ├── host.js            # Logique écran TV/PC (audio, timers, révélations, podium)
-│   │   └── player.js          # Logique manette mobile (boutons QCM, profils, succès)
+│   │   ├── host.js            # Logique écran TV/PC (audio, timers, boîte à sons, podium)
+│   │   ├── player.js          # Logique manette mobile (QCM, selfies/filtres, boîte à sons)
+│   │   ├── icons.js           # Bibliothèque d'icônes et avatars SVG
+│   │   ├── score-chart.js     # Graphique d'évolution des scores
+│   │   ├── cursor.js          # Curseur néon personnalisé avec traînée sur canvas
+│   │   └── wakelock.js        # Anti-veille écran (Screen Wake Lock API)
 │   ├── host.html              # Vue grand écran hôte
 │   └── index.html             # Vue joueur smartphone
 └── tests/
@@ -159,7 +171,9 @@ blind-test/
     ├── test-security.js       # Banc d'audit de sécurité (RGPD, Git, rate limit, DoS, XSS)
     ├── test-game.js           # Simulation automatique d'une partie multijoueur
     ├── test-disney.js         # Test automatique du mode Disney
-    └── test-rap.js            # Test automatique du mode Rap Français
+    ├── test-anime.js          # Test automatique du mode Animés
+    ├── test-rap.js            # Test automatique du mode Rap Français
+    └── test-new-features.js   # Tests des modes Équipes, Survie et distinctions
 ```
 
 ---
