@@ -1162,10 +1162,82 @@ function switchView(viewName) {
   }
 }
 
+let hostDialogResolve = null;
+
+function closeHostDialog(result = false) {
+  const modal = document.getElementById('modal-host-dialog');
+  if (modal) modal.style.display = 'none';
+  if (hostDialogResolve) {
+    const res = hostDialogResolve;
+    hostDialogResolve = null;
+    res(result);
+  }
+}
+
+function showHostDialog({ title = 'Confirmation', message = '', confirmText = 'Confirmer', cancelText = 'Annuler', isAlert = false, danger = false }) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('modal-host-dialog');
+    const titleEl = document.getElementById('host-dialog-title');
+    const msgEl = document.getElementById('host-dialog-message');
+    const iconEl = document.getElementById('host-dialog-icon');
+    const cancelBtn = document.getElementById('btn-host-dialog-cancel');
+    const confirmBtn = document.getElementById('btn-host-dialog-confirm');
+    if (!modal || !titleEl || !msgEl || !confirmBtn || !cancelBtn) {
+      resolve(false);
+      return;
+    }
+
+    if (hostDialogResolve) {
+      hostDialogResolve(false);
+      hostDialogResolve = null;
+    }
+    hostDialogResolve = resolve;
+
+    titleEl.textContent = title;
+    msgEl.textContent = message;
+    confirmBtn.textContent = confirmText;
+    cancelBtn.textContent = cancelText;
+    cancelBtn.style.display = isAlert ? 'none' : 'inline-flex';
+
+    if (danger) {
+      confirmBtn.style.background = '#2a1520';
+      confirmBtn.style.color = '#ff5c7c';
+      confirmBtn.style.borderColor = '#ff3366';
+    } else {
+      confirmBtn.style.background = '';
+      confirmBtn.style.color = '';
+      confirmBtn.style.borderColor = '';
+    }
+
+    if (iconEl && typeof renderIcon === 'function') {
+      iconEl.innerHTML = renderIcon(danger || isAlert ? 'bolt' : 'shield', { size: 22 });
+    }
+
+    modal.style.display = 'flex';
+  });
+}
+
+document.getElementById('btn-close-host-dialog')?.addEventListener('click', () => closeHostDialog(false));
+document.getElementById('btn-host-dialog-cancel')?.addEventListener('click', () => closeHostDialog(false));
+document.getElementById('btn-host-dialog-confirm')?.addEventListener('click', () => closeHostDialog(true));
+document.getElementById('modal-host-dialog')?.addEventListener('click', (e) => {
+  if (e.target && e.target.id === 'modal-host-dialog') closeHostDialog(false);
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeHostDialog(false);
+});
+
 const hostQuitBtn = document.getElementById('host-quit-btn');
 if (hostQuitBtn) {
-  hostQuitBtn.addEventListener('click', () => {
-    if (confirm('Voulez-vous vraiment quitter la partie en cours et retourner au salon d\'attente ?')) {
+  hostQuitBtn.addEventListener('click', async () => {
+    const confirmed = await showHostDialog({
+      title: 'Quitter la partie ?',
+      message: 'Voulez-vous vraiment quitter la partie en cours et retourner au salon d\'attente ?',
+      confirmText: 'Quitter la partie',
+      cancelText: 'Rester',
+      danger: true
+    });
+    if (confirmed) {
       socket.emit('host_quit_game');
     }
   });
@@ -1532,7 +1604,12 @@ socket.on('game_countdown', () => {
 
 socket.on('game_start_error', (data) => {
   hideCountdownOverlay();
-  alert('Erreur: ' + data.message);
+  showHostDialog({
+    title: 'Impossible de lancer',
+    message: data.message || 'Une erreur est survenue.',
+    confirmText: 'OK',
+    isAlert: true
+  });
   startBtn.disabled = false;
   startBtn.textContent = 'Lancer la Partie';
   if (bgmEnabled && views.lobby && views.lobby.classList.contains('active')) {

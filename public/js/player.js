@@ -1065,13 +1065,13 @@ async function handleAuthSubmit() {
 
   if (!username || username.length < 2 || username.length > 16) {
     const msg = 'Le pseudo doit contenir entre 2 et 16 caractères.';
-    if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else { alert(msg); }
+    if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else { showToast('bolt', 'Attention', msg); }
     return;
   }
 
   if (!password || password.length < 4) {
     const msg = 'Le mot de passe doit faire au moins 4 caractères.';
-    if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else { alert(msg); }
+    if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else { showToast('bolt', 'Attention', msg); }
     return;
   }
 
@@ -1124,7 +1124,7 @@ async function handleAuthSubmit() {
       errEl.textContent = msg;
       errEl.style.display = 'block';
     } else {
-      alert(msg);
+      showToast('bolt', 'Erreur', msg);
     }
   } finally {
     if (btnAuthSubmit) {
@@ -1169,7 +1169,7 @@ socket.on('auth_error', (data) => {
     errEl.textContent = msg;
     errEl.style.display = 'block';
   } else {
-    alert(msg);
+    showToast('bolt', 'Erreur', msg);
   }
 });
 
@@ -1484,12 +1484,14 @@ btnJoin.addEventListener('click', () => {
   const avatar = currentUser ? currentUser.avatar : selectedAvatar;
 
   if (!roomCode || roomCode.length < 3) {
-    alert('Entre un code de salon valide !');
+    showToast('bolt', 'Code invalide', 'Entre un code de salon valide !');
+    vibrate(30);
     return;
   }
 
   if (!nickname || nickname.length < 2 || nickname.length > 16) {
-    alert('Le pseudo doit contenir entre 2 et 16 caractères !');
+    showToast('bolt', 'Pseudo invalide', 'Le pseudo doit contenir entre 2 et 16 caractères !');
+    vibrate(30);
     return;
   }
 
@@ -1619,9 +1621,10 @@ socket.on('lobby_update', (data) => {
 });
 
 socket.on('join_error', (data) => {
-  alert(data.message || 'Erreur lors de la connexion');
+  showToast('bolt', 'Connexion impossible', data.message || 'Erreur lors de la connexion');
+  vibrate(40);
   btnJoin.disabled = false;
-  btnJoin.textContent = 'Rejoindre';
+  btnJoin.textContent = 'Rejoindre la partie';
 });
 
 socket.on('game_countdown', () => {
