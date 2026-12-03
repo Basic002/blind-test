@@ -1,6 +1,14 @@
 const crypto = require('crypto');
 const { getTracksForTheme } = require('./deezerService');
 const { THEMES } = require('../config/themes');
+const { sanitizeAvatar } = require('../utils/sanitize');
+const {
+  shuffleArray,
+  getTrackCategory,
+  getCategoryFlags,
+  getQuestionLabel,
+  buildRoundOptions
+} = require('./gameContent');
 const accountManager = require('./accountManager');
 
 const TEAM_CONFIG = {
@@ -14,56 +22,12 @@ const USERNAME_REGEX = /^[\p{L}\p{N}_\- ]{2,16}$/u;
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-const FALLBACK_DISNEY_FILMS = [
-  'Le Roi Lion', 'La Reine des Neiges', 'Aladdin', 'Mulan', 'Tarzan',
-  'Vaiana', 'La Belle et la Bête', 'Hercule', 'La Petite Sirène', 'Pocahontas',
-  'Le Livre de la Jungle', 'Les Aristochats', 'Raiponce', 'Encanto', 'Coco',
-  'Toy Story', 'Ratatouille', 'Cendrillon', 'Pinocchio', 'Zootopie'
-];
-
-const FALLBACK_ANIMES = [
-  'Naruto', 'L\'Attaque des Titans', 'One Piece', 'Demon Slayer', 'Dragon Ball Z',
-  'Death Note', 'Tokyo Ghoul', 'Fullmetal Alchemist', 'Hunter x Hunter', 'My Hero Academia',
-  'Chainsaw Man', 'Bleach', 'Neon Genesis Evangelion', 'Sword Art Online', 'Spy x Family',
-  'Fairy Tail', 'Cowboy Bebop', 'Code Geass', 'Haikyuu!!', 'JoJo\'s Bizarre Adventure'
-];
-
-const FALLBACK_CINEMA_FILMS = [
-  'Star Wars', 'Harry Potter', 'Le Seigneur des Anneaux', 'Gladiator', 'Inception',
-  'Interstellar', 'Titanic', 'Jurassic Park', 'Pulp Fiction', 'Retour vers le Futur',
-  'James Bond', 'Le Bon, la Brute et le Truand', 'Le Parrain', 'Rocky', 'Mission Impossible',
-  'Indiana Jones', 'Forrest Gump', 'Top Gun', 'Pirates des Caraïbes', 'The Dark Knight (Batman)'
-];
-
-const FALLBACK_SERIES = [
-  'Game of Thrones', 'Stranger Things', 'Friends', 'Peaky Blinders', 'Breaking Bad',
-  'La Casa de Papel', 'The Walking Dead', 'Prison Break', 'Narcos', 'Vikings',
-  'Sherlock', 'The Crown', 'Dexter', 'Lost', 'Buffy contre les vampires',
-  'Le Prince de Bel-Air', 'Desperate Housewives', 'The Big Bang Theory', 'Dr House', 'Squid Game'
-];
-
-const FALLBACK_GAMES = [
-  'The Legend of Zelda', 'Super Mario', 'The Elder Scrolls V: Skyrim', 'Minecraft', 'The Witcher 3',
-  'Pokémon', 'Grand Theft Auto (GTA)', 'Final Fantasy', 'Halo', 'League of Legends',
-  'DOOM', 'Cyberpunk 2077', 'Dark Souls', 'Elden Ring', 'Assassin\'s Creed',
-  'God of War', 'Undertale', 'Sonic the Hedgehog', 'Street Fighter', 'Tetris'
-];
-
 function generateRoomCode() {
   let code = '';
   for (let i = 0; i < 4; i++) {
     code += CODE_CHARS.charAt(Math.floor(Math.random() * CODE_CHARS.length));
   }
   return code;
-}
-
-function shuffleArray(array) {
-  const arr = [...array];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
 }
 
 function calculateAwards(room, finalLeaderboard) {
@@ -274,10 +238,7 @@ class RoomManager {
       }
     }
 
-    const isDataImg = typeof avatar === 'string' && (avatar.startsWith('data:image/') || avatar.startsWith('http://') || avatar.startsWith('https://'));
-    const cleanAvatar = isDataImg && avatar.length <= 150000
-      ? avatar
-      : (typeof avatar === 'string' && avatar.trim().length > 0 && avatar.trim().length <= 30 ? avatar.trim() : 'fox');
+    const cleanAvatar = sanitizeAvatar(avatar);
 
     let userLevel = 1;
     let userTitle = 'Novice';
@@ -369,17 +330,7 @@ class RoomManager {
       const round = room.currentRound;
       const elapsedSec = (Date.now() - round.startedAt) / 1000;
       const remainingDuration = Math.max(1, Math.ceil(round.duration - elapsedSec));
-      const questionLabel = round.isDisney
-        ? 'Trouve le Disney !'
-        : (round.isAnime
-          ? 'Trouve l\'animé !'
-          : (round.isCinema
-            ? 'Trouve le film !'
-            : (round.isSeries
-              ? 'Trouve la série !'
-              : (round.isGaming
-                ? 'Trouve le jeu vidéo !'
-                : 'Trouve le morceau !'))));
+      const questionLabel = getQuestionLabel(round.category);
 
       roundData = {
         roundIndex: room.currentRoundIndex + 1,
@@ -533,20 +484,10 @@ class RoomManager {
   }
 
   updatePlayerAvatar(socketId, newAvatar) {
-    let targetRoom = null;
-    let targetPlayer = null;
-    for (const room of this.rooms.values()) {
-      if (room.players.has(socketId)) {
-        targetRoom = room;
-        targetPlayer = room.players.get(socketId);
-        break;
-      }
-    }
+    const targetRoom = this.getRoomBySocket(socketId);
+    const targetPlayer = targetRoom ? targetRoom.players.get(socketId) : null;
     if (!targetRoom || !targetPlayer) return null;
-    const isDataImg = typeof newAvatar === 'string' && (newAvatar.startsWith('data:image/') || newAvatar.startsWith('http://') || newAvatar.startsWith('https://'));
-    const cleanAvatar = isDataImg && newAvatar.length <= 150000
-      ? newAvatar
-      : (typeof newAvatar === 'string' && newAvatar.trim().length > 0 && newAvatar.trim().length <= 30 ? newAvatar.trim() : 'fox');
+    const cleanAvatar = sanitizeAvatar(newAvatar);
     targetPlayer.avatar = cleanAvatar;
     this.io.to(targetRoom.code).emit('lobby_update', {
       players: this.getPlayersList(targetRoom),
@@ -756,165 +697,9 @@ class RoomManager {
       return;
     }
 
-    const isAnime = Boolean(currentTrack.isAnime || room.themeId === 'anime');
-    const isDisney = Boolean(currentTrack.isDisney || room.themeId === 'disney');
-    const isCinema = Boolean(currentTrack.isCinema || room.themeId === 'cinema');
-    const isSeries = Boolean(currentTrack.isSeries || room.themeId === 'series');
-    const isGaming = Boolean(currentTrack.isGaming || room.themeId === 'gaming');
-    let rawOptions = [];
-
-    if (isDisney && currentTrack.disney) {
-      const chosenDisney = new Set([currentTrack.disney.toLowerCase()]);
-      const disneyDistractors = [];
-
-      for (const t of shuffleArray(room.tracksPool)) {
-        if (t.disney && !chosenDisney.has(t.disney.toLowerCase())) {
-          chosenDisney.add(t.disney.toLowerCase());
-          disneyDistractors.push(t);
-          if (disneyDistractors.length === 3) break;
-        }
-      }
-
-      if (disneyDistractors.length < 3) {
-        for (const fallback of FALLBACK_DISNEY_FILMS) {
-          if (!chosenDisney.has(fallback.toLowerCase())) {
-            chosenDisney.add(fallback.toLowerCase());
-            disneyDistractors.push({ id: `fb_disney_${disneyDistractors.length}`, disney: fallback });
-            if (disneyDistractors.length === 3) break;
-          }
-        }
-      }
-
-      rawOptions = [
-        { id: currentTrack.id, title: currentTrack.disney, artist: 'Film Disney' },
-        ...disneyDistractors.map(d => ({ id: d.id, title: d.disney, artist: 'Film Disney' }))
-      ];
-    } else if (isAnime && currentTrack.anime) {
-      const chosenAnimes = new Set([currentTrack.anime.toLowerCase()]);
-      const animeDistractors = [];
-
-      for (const t of shuffleArray(room.tracksPool)) {
-        if (t.anime && !chosenAnimes.has(t.anime.toLowerCase())) {
-          chosenAnimes.add(t.anime.toLowerCase());
-          animeDistractors.push(t);
-          if (animeDistractors.length === 3) break;
-        }
-      }
-
-      if (animeDistractors.length < 3) {
-        for (const fallback of FALLBACK_ANIMES) {
-          if (!chosenAnimes.has(fallback.toLowerCase())) {
-            chosenAnimes.add(fallback.toLowerCase());
-            animeDistractors.push({ id: `fb_anime_${animeDistractors.length}`, anime: fallback });
-            if (animeDistractors.length === 3) break;
-          }
-        }
-      }
-
-      rawOptions = [
-        { id: currentTrack.id, title: currentTrack.anime, artist: 'Animé' },
-        ...animeDistractors.map(d => ({ id: d.id, title: d.anime, artist: 'Animé' }))
-      ];
-    } else if (isCinema && currentTrack.cinema) {
-      const chosenCinema = new Set([currentTrack.cinema.toLowerCase()]);
-      const cinemaDistractors = [];
-
-      for (const t of shuffleArray(room.tracksPool)) {
-        if (t.cinema && !chosenCinema.has(t.cinema.toLowerCase())) {
-          chosenCinema.add(t.cinema.toLowerCase());
-          cinemaDistractors.push(t);
-          if (cinemaDistractors.length === 3) break;
-        }
-      }
-
-      if (cinemaDistractors.length < 3) {
-        for (const fallback of FALLBACK_CINEMA_FILMS) {
-          if (!chosenCinema.has(fallback.toLowerCase())) {
-            chosenCinema.add(fallback.toLowerCase());
-            cinemaDistractors.push({ id: `fb_cinema_${cinemaDistractors.length}`, cinema: fallback });
-            if (cinemaDistractors.length === 3) break;
-          }
-        }
-      }
-
-      rawOptions = [
-        { id: currentTrack.id, title: currentTrack.cinema, artist: 'Film culte' },
-        ...cinemaDistractors.map(d => ({ id: d.id, title: d.cinema, artist: 'Film culte' }))
-      ];
-    } else if (isSeries && currentTrack.series) {
-      const chosenSeries = new Set([currentTrack.series.toLowerCase()]);
-      const seriesDistractors = [];
-
-      for (const t of shuffleArray(room.tracksPool)) {
-        if (t.series && !chosenSeries.has(t.series.toLowerCase())) {
-          chosenSeries.add(t.series.toLowerCase());
-          seriesDistractors.push(t);
-          if (seriesDistractors.length === 3) break;
-        }
-      }
-
-      if (seriesDistractors.length < 3) {
-        for (const fallback of FALLBACK_SERIES) {
-          if (!chosenSeries.has(fallback.toLowerCase())) {
-            chosenSeries.add(fallback.toLowerCase());
-            seriesDistractors.push({ id: `fb_series_${seriesDistractors.length}`, series: fallback });
-            if (seriesDistractors.length === 3) break;
-          }
-        }
-      }
-
-      rawOptions = [
-        { id: currentTrack.id, title: currentTrack.series, artist: 'Série TV' },
-        ...seriesDistractors.map(d => ({ id: d.id, title: d.series, artist: 'Série TV' }))
-      ];
-    } else if (isGaming && currentTrack.gaming) {
-      const chosenGaming = new Set([currentTrack.gaming.toLowerCase()]);
-      const gamingDistractors = [];
-
-      for (const t of shuffleArray(room.tracksPool)) {
-        if (t.gaming && !chosenGaming.has(t.gaming.toLowerCase())) {
-          chosenGaming.add(t.gaming.toLowerCase());
-          gamingDistractors.push(t);
-          if (gamingDistractors.length === 3) break;
-        }
-      }
-
-      if (gamingDistractors.length < 3) {
-        for (const fallback of FALLBACK_GAMES) {
-          if (!chosenGaming.has(fallback.toLowerCase())) {
-            chosenGaming.add(fallback.toLowerCase());
-            gamingDistractors.push({ id: `fb_gaming_${gamingDistractors.length}`, gaming: fallback });
-            if (gamingDistractors.length === 3) break;
-          }
-        }
-      }
-
-      rawOptions = [
-        { id: currentTrack.id, title: currentTrack.gaming, artist: 'Jeu Vidéo' },
-        ...gamingDistractors.map(d => ({ id: d.id, title: d.gaming, artist: 'Jeu Vidéo' }))
-      ];
-    } else {
-      const currentKey = `${(currentTrack.title || '').toLowerCase()}:::${(currentTrack.artist || '').toLowerCase()}`;
-      const chosenKeys = new Set([currentKey]);
-      const distractors = [];
-
-      for (const t of shuffleArray(room.tracksPool)) {
-        if (t.id === currentTrack.id) continue;
-        const key = `${(t.title || '').toLowerCase()}:::${(t.artist || '').toLowerCase()}`;
-        if (!chosenKeys.has(key)) {
-          chosenKeys.add(key);
-          distractors.push(t);
-          if (distractors.length === 3) break;
-        }
-      }
-
-      rawOptions = [
-        { id: currentTrack.id, title: currentTrack.title, artist: currentTrack.artist },
-        ...distractors.map(d => ({ id: d.id, title: d.title, artist: d.artist }))
-      ];
-    }
-
-    const shuffledOptions = shuffleArray(rawOptions);
+    const category = getTrackCategory(currentTrack, room.themeId);
+    const { isAnime, isDisney, isCinema, isSeries, isGaming } = getCategoryFlags(category);
+    const shuffledOptions = buildRoundOptions(currentTrack, room.tracksPool, category);
 
     for (const player of room.players.values()) {
       player.hasAnswered = false;
@@ -930,6 +715,7 @@ class RoomManager {
       correctId: currentTrack.id,
       startedAt,
       duration,
+      category,
       isAnime,
       isDisney,
       isCinema,
@@ -957,17 +743,7 @@ class RoomManager {
       players: this.getPlayersList(room)
     });
 
-    const questionLabel = isDisney
-      ? 'Trouve le Disney !'
-      : (isAnime
-        ? 'Trouve l\'animé !'
-        : (isCinema
-          ? 'Trouve le film !'
-          : (isSeries
-            ? 'Trouve la série !'
-            : (isGaming
-              ? 'Trouve le jeu vidéo !'
-              : 'Trouve le morceau !'))));
+    const questionLabel = getQuestionLabel(category);
 
     for (const [socketId, player] of room.players) {
       this.io.to(socketId).emit('round_start_player', {

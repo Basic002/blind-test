@@ -14,8 +14,7 @@ let cachedDisneyData = null;
 let cachedCinemaData = null;
 let cachedSeriesData = null;
 let cachedGamingData = null;
-let cachedRapFrData = null;
-let cachedRockData = null;
+const multiPlaylistCache = new Map();
 
 function cleanTitle(rawTitle) {
   if (!rawTitle) return '';
@@ -151,6 +150,58 @@ async function fetchGamingCatalog() {
   return cachedGamingData;
 }
 
+// Fusionne plusieurs playlists Deezer en un seul pool, sans doublons (même id ou même titre/artiste).
+async function fetchMergedPlaylists(cacheKey, playlistIds, errorMessage) {
+  const cached = multiPlaylistCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+    return cached.tracks;
+  }
+
+  const responses = await Promise.all(
+    playlistIds.map(id =>
+      fetch(`https://api.deezer.com/playlist/${id}`)
+        .then(r => r.json())
+        .catch(() => null)
+    )
+  );
+
+  const seenIds = new Set();
+  const seenKeys = new Set();
+  const tracks = [];
+
+  for (const p of responses) {
+    if (!p || !p.tracks || !p.tracks.data) continue;
+    for (const t of p.tracks.data) {
+      if (!t.preview || t.preview.length === 0) continue;
+      if (seenIds.has(t.id)) continue;
+
+      const title = cleanTitle(t.title_short || t.title);
+      const artist = t.artist ? t.artist.name : 'Inconnu';
+      const key = `${artist.toLowerCase()}:::${title.toLowerCase()}`.replace(/\s+/g, ' ').trim();
+      if (seenKeys.has(key)) continue;
+
+      seenIds.add(t.id);
+      seenKeys.add(key);
+
+      tracks.push({
+        id: String(t.id),
+        title,
+        fullTitle: t.title,
+        artist,
+        preview: t.preview,
+        cover: t.album ? (t.album.cover_big || t.album.cover_medium) : null
+      });
+    }
+  }
+
+  if (tracks.length < 4) {
+    throw new Error(errorMessage);
+  }
+
+  multiPlaylistCache.set(cacheKey, { tracks, timestamp: Date.now() });
+  return tracks;
+}
+
 const RAP_FR_PLAYLISTS = [
   '1999435002',
   '11355471784',
@@ -159,54 +210,8 @@ const RAP_FR_PLAYLISTS = [
   '3272614282'
 ];
 
-async function fetchRapFrTracks() {
-  if (cachedRapFrData && Date.now() - cachedRapFrData.timestamp < CACHE_TTL_MS) {
-    return cachedRapFrData.tracks;
-  }
-
-  const responses = await Promise.all(
-    RAP_FR_PLAYLISTS.map(id =>
-      fetch(`https://api.deezer.com/playlist/${id}`)
-        .then(r => r.json())
-        .catch(() => null)
-    )
-  );
-
-  const seenIds = new Set();
-  const seenKeys = new Set();
-  const tracks = [];
-
-  for (const p of responses) {
-    if (!p || !p.tracks || !p.tracks.data) continue;
-    for (const t of p.tracks.data) {
-      if (!t.preview || t.preview.length === 0) continue;
-      if (seenIds.has(t.id)) continue;
-
-      const title = cleanTitle(t.title_short || t.title);
-      const artist = t.artist ? t.artist.name : 'Inconnu';
-      const key = `${artist.toLowerCase()}:::${title.toLowerCase()}`.replace(/\s+/g, ' ').trim();
-      if (seenKeys.has(key)) continue;
-
-      seenIds.add(t.id);
-      seenKeys.add(key);
-
-      tracks.push({
-        id: String(t.id),
-        title,
-        fullTitle: t.title,
-        artist,
-        preview: t.preview,
-        cover: t.album ? (t.album.cover_big || t.album.cover_medium) : null
-      });
-    }
-  }
-
-  if (tracks.length < 4) {
-    throw new Error('Impossible de charger les morceaux de Rap Français');
-  }
-
-  cachedRapFrData = { tracks, timestamp: Date.now() };
-  return tracks;
+function fetchRapFrTracks() {
+  return fetchMergedPlaylists('rap-fr', RAP_FR_PLAYLISTS, 'Impossible de charger les morceaux de Rap Français');
 }
 
 const ROCK_PLAYLISTS = [
@@ -215,54 +220,8 @@ const ROCK_PLAYLISTS = [
   '61217294'
 ];
 
-async function fetchRockTracks() {
-  if (cachedRockData && Date.now() - cachedRockData.timestamp < CACHE_TTL_MS) {
-    return cachedRockData.tracks;
-  }
-
-  const responses = await Promise.all(
-    ROCK_PLAYLISTS.map(id =>
-      fetch(`https://api.deezer.com/playlist/${id}`)
-        .then(r => r.json())
-        .catch(() => null)
-    )
-  );
-
-  const seenIds = new Set();
-  const seenKeys = new Set();
-  const tracks = [];
-
-  for (const p of responses) {
-    if (!p || !p.tracks || !p.tracks.data) continue;
-    for (const t of p.tracks.data) {
-      if (!t.preview || t.preview.length === 0) continue;
-      if (seenIds.has(t.id)) continue;
-
-      const title = cleanTitle(t.title_short || t.title);
-      const artist = t.artist ? t.artist.name : 'Inconnu';
-      const key = `${artist.toLowerCase()}:::${title.toLowerCase()}`.replace(/\s+/g, ' ').trim();
-      if (seenKeys.has(key)) continue;
-
-      seenIds.add(t.id);
-      seenKeys.add(key);
-
-      tracks.push({
-        id: String(t.id),
-        title,
-        fullTitle: t.title,
-        artist,
-        preview: t.preview,
-        cover: t.album ? (t.album.cover_big || t.album.cover_medium) : null
-      });
-    }
-  }
-
-  if (tracks.length < 4) {
-    throw new Error('Impossible de charger les morceaux de Rock/Métal');
-  }
-
-  cachedRockData = { tracks, timestamp: Date.now() };
-  return tracks;
+function fetchRockTracks() {
+  return fetchMergedPlaylists('rock', ROCK_PLAYLISTS, 'Impossible de charger les morceaux de Rock/Métal');
 }
 
 async function getFreshTrackPreview(trackId) {
