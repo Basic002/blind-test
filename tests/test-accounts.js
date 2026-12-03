@@ -47,6 +47,21 @@ async function runAccountTests() {
   const loginResult = await accountManager.login(testUserNick, testPass);
   console.log(`   ✅ Connexion réussie, token généré : ${loginResult.token.substring(0, 10)}...`);
 
+  // Les jetons ne sont stockés qu'en empreinte et expirent.
+  const rawAccount = accountManager.accounts.get(regResult.user.id);
+  if (JSON.stringify(rawAccount).includes(loginResult.token)) {
+    throw new Error('Le jeton de session ne doit pas être stocké en clair');
+  }
+  if (!accountManager.getUserByToken(loginResult.token)) {
+    throw new Error('Un jeton tout juste émis devrait être valide');
+  }
+  const tokenHash = require('crypto').createHash('sha256').update(loginResult.token).digest('hex');
+  accountManager.sessions.get(tokenHash).expiresAt = Date.now() - 1000;
+  if (accountManager.getUserByToken(loginResult.token)) {
+    throw new Error('Un jeton expiré aurait dû être refusé');
+  }
+  console.log('   ✅ Jetons stockés hachés et refusés après expiration.');
+
   // Un compte créé avant scrypt (hash PBKDF2, sans passwordAlgo) doit toujours se connecter, puis être migré.
   const legacyNick = 'Ancien_' + Math.floor(Math.random() * 10000);
   const legacy = await accountManager.register(legacyNick, 'vieuxMdp1', 'fox');

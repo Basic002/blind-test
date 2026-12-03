@@ -19,6 +19,13 @@ const MAX_PASSWORD_LENGTH = 128;
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const DUMMY_SALT = crypto.randomBytes(16).toString('hex');
+const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_SESSIONS_PER_USER = 5;
+
+// Seule l'empreinte des jetons est stockée : une fuite de accounts.json ne permet pas de se connecter.
+function hashToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
 
 function scryptAsync(password, salt) {
   return new Promise((resolve, reject) => {
@@ -70,10 +77,20 @@ class AccountManager {
           for (const acc of data) {
             this.accounts.set(acc.id, acc);
             this.usernameIndex.set(acc.username.toLowerCase(), acc.id);
+            // Anciens jetons stockés en clair : convertis en empreintes avec une expiration.
             if (Array.isArray(acc.tokens)) {
-              for (const tok of acc.tokens) {
-                this.sessions.set(tok, acc.id);
-              }
+              const issuedAt = acc.lastLoginAt || Date.now();
+              acc.sessions = acc.tokens
+                .filter(tok => typeof tok === 'string')
+                .map(tok => ({ hash: hashToken(tok), expiresAt: issuedAt + TOKEN_TTL_MS }));
+              delete acc.tokens;
+              this.dirty = true;
+            }
+            if (!Array.isArray(acc.sessions)) acc.sessions = [];
+            const now = Date.now();
+            acc.sessions = acc.sessions.filter(sess => sess.expiresAt > now);
+            for (const sess of acc.sessions) {
+              this.sessions.set(sess.hash, { userId: acc.id, expiresAt: sess.expiresAt });
             }
           }
         }
@@ -164,6 +181,20 @@ class AccountManager {
     return crypto.randomBytes(24).toString('hex');
   }
 
+  // Crée une session valable 30 jours ; au-delà de 5 sessions, les plus anciennes sont révoquées.
+  issueToken(user) {
+    const token = this.generateToken();
+    const session = { hash: hashToken(token), expiresAt: Date.now() + TOKEN_TTL_MS };
+    if (!Array.isArray(user.sessions)) user.sessions = [];
+    user.sessions.push(session);
+    while (user.sessions.length > MAX_SESSIONS_PER_USER) {
+      const removed = user.sessions.shift();
+      this.sessions.delete(removed.hash);
+    }
+    this.sessions.set(session.hash, { userId: user.id, expiresAt: session.expiresAt });
+    return token;
+  }
+
   sanitizeUser(user) {
     if (!user) return null;
     const levelInfo = getLevelInfo(user.progression?.xp || 0);
@@ -218,8 +249,6 @@ class AccountManager {
     if (this.usernameIndex.has(lower)) {
       throw new Error('Ce pseudonyme est déjà utilisé.');
     }
-    const token = this.generateToken();
-
     const user = {
       id,
       username: cleanUsername,
@@ -227,7 +256,7 @@ class AccountManager {
       passwordAlgo: 'scrypt',
       salt,
       avatar: cleanAvatar,
-      tokens: [token],
+      sessions: [],
       createdAt: Date.now(),
       lastLoginAt: Date.now(),
       stats: {
@@ -251,7 +280,7 @@ class AccountManager {
 
     this.accounts.set(id, user);
     this.usernameIndex.set(lower, id);
-    this.sessions.set(token, id);
+    const token = this.issueToken(user);
     this.saveStorage();
 
     return {
@@ -281,13 +310,8 @@ class AccountManager {
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
 
-    const token = this.generateToken();
-    if (!user.tokens) user.tokens = [];
-    user.tokens.push(token);
-    if (user.tokens.length > 5) user.tokens = user.tokens.slice(-5);
+    const token = this.issueToken(user);
     user.lastLoginAt = Date.now();
-
-    this.sessions.set(token, id);
     this.saveStorage();
 
     return {
@@ -298,10 +322,19 @@ class AccountManager {
 
   getUserByToken(token) {
     if (!token || typeof token !== 'string' || token.length !== 48) return null;
-    const id = this.sessions.get(token);
-    if (!id) return null;
-    const user = this.accounts.get(id);
-    return user ? this.sanitizeUser(user) : null;
+    const hash = hashToken(token);
+    const session = this.sessions.get(hash);
+    if (!session) return null;
+    const user = this.accounts.get(session.userId);
+    if (!user || session.expiresAt <= Date.now()) {
+      this.sessions.delete(hash);
+      if (user && Array.isArray(user.sessions)) {
+        user.sessions = user.sessions.filter(sess => sess.hash !== hash);
+        this.saveStorage();
+      }
+      return null;
+    }
+    return this.sanitizeUser(user);
   }
 
   getUserById(userId) {
