@@ -509,6 +509,47 @@ class AccountManager {
     };
   }
 
+  // Classement global des comptes ayant joué au moins une partie.
+  // sort : xp (progression), wins (victoires), points (total cumulé), accuracy (précision, 20 réponses minimum).
+  getLeaderboard(sort = 'xp', limit = 20) {
+    const MIN_ANSWERS_FOR_ACCURACY = 20;
+    const accuracyOf = u => {
+      const total = u.stats?.totalAnswers || 0;
+      return total > 0 ? (u.stats.totalCorrectAnswers || 0) / total : 0;
+    };
+    const sorters = {
+      xp: u => u.progression?.xp || 0,
+      wins: u => u.stats?.gamesWon || 0,
+      points: u => u.stats?.totalPoints || 0,
+      accuracy: u => accuracyOf(u)
+    };
+    const key = sorters[sort] ? sort : 'xp';
+    const valueOf = sorters[key];
+    const safeLimit = Math.min(50, Math.max(1, Number(limit) || 20));
+
+    return Array.from(this.accounts.values())
+      .filter(u => (u.stats?.gamesPlayed || 0) > 0)
+      .filter(u => key !== 'accuracy' || (u.stats?.totalAnswers || 0) >= MIN_ANSWERS_FOR_ACCURACY)
+      .sort((a, b) => valueOf(b) - valueOf(a) || (b.progression?.xp || 0) - (a.progression?.xp || 0))
+      .slice(0, safeLimit)
+      .map((u, idx) => {
+        const levelInfo = getLevelInfo(u.progression?.xp || 0);
+        return {
+          rank: idx + 1,
+          id: u.id,
+          username: u.username,
+          avatar: u.avatar,
+          level: levelInfo.level,
+          title: levelInfo.title,
+          xp: u.progression?.xp || 0,
+          gamesPlayed: u.stats?.gamesPlayed || 0,
+          gamesWon: u.stats?.gamesWon || 0,
+          totalPoints: u.stats?.totalPoints || 0,
+          accuracy: Math.round(accuracyOf(u) * 100)
+        };
+      });
+  }
+
   getAchievementsForUser(userId) {
     const user = this.accounts.get(userId);
     const userAchs = user?.achievements || {};

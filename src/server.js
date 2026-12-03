@@ -124,6 +124,12 @@ app.post('/api/auth/avatar', (req, res) => {
   }
 });
 
+app.get('/api/leaderboard', (req, res) => {
+  const sort = typeof req.query.sort === 'string' ? req.query.sort : 'xp';
+  res.setHeader('Cache-Control', 'public, max-age=15');
+  res.json({ sort, players: accountManager.getLeaderboard(sort, 20) });
+});
+
 app.get('/api/profile/:userId', (req, res) => {
   const user = accountManager.getUserById(req.params.userId);
   if (!user) return res.status(404).json({ error: 'Utilisateur introuvable' });
