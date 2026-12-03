@@ -9,6 +9,7 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/icons.js"></script>
   <script src="/js/score-chart.js"></script>
+  <script src="/js/recap.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
 </head>
 <body>
@@ -358,6 +359,11 @@
 
           <div id="chart-legend-container" class="chart-legend-grid"></div>
         </div>
+
+        <section id="gameover-recap-section" class="game-panel recap-panel" style="display: none;" aria-labelledby="gameover-recap-title">
+          <h3 id="gameover-recap-title" class="recap-heading">Récap des morceaux</h3>
+          <ol id="gameover-recap-list" class="recap-list"></ol>
+        </section>
 
         <button id="replay-btn" class="btn btn-primary" style="font-size: 1.2rem; padding: 1.1rem 3.5rem;">
           Retourner au Salon

@@ -2228,6 +2228,13 @@ socket.on('game_over_host', (data) => {
   } else if (chartSection) {
     chartSection.style.display = 'none';
   }
+
+  const recapSection = document.getElementById('gameover-recap-section');
+  if (recapSection && typeof window.renderGameRecap === 'function') {
+    const hasRecap = Array.isArray(data.recap) && data.recap.length > 0;
+    recapSection.style.display = hasRecap ? 'block' : 'none';
+    if (hasRecap) window.renderGameRecap(document.getElementById('gameover-recap-list'), data.recap);
+  }
 });
 
 document.getElementById('replay-btn').addEventListener('click', () => {
@@ -2251,6 +2258,9 @@ socket.on('back_to_lobby', (data) => {
   hideAudioPrompt();
   const chartSection = document.getElementById('gameover-chart-section');
   if (chartSection) chartSection.style.display = 'none';
+  const recapSection = document.getElementById('gameover-recap-section');
+  if (recapSection) recapSection.style.display = 'none';
+  releasePreloadedAudio();
   switchView('lobby');
   updateLobbyPlayers(data.players);
 });

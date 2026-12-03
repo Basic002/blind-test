@@ -240,6 +240,7 @@ async function getFreshTrackPreview(trackId) {
 
     trackPreviewCache.set(strId, {
       url: data.preview,
+      cover: data.album ? (data.album.cover_big || data.album.cover_medium || null) : null,
       expiresAt: Date.now() + 1000 * 60 * 8
     });
     return data.preview;
@@ -267,6 +268,13 @@ async function fetchMixTracks() {
     throw new Error('Impossible de charger assez de thèmes pour le Mix');
   }
   return tracks;
+}
+
+// Pochette connue grâce à un appel précédent à getFreshTrackPreview (utile pour les catalogues
+// Disney, animés… qui n'ont pas de pochette enregistrée).
+function getCachedTrackCover(trackId) {
+  const cached = trackPreviewCache.get(String(trackId));
+  return cached ? cached.cover || null : null;
 }
 
 async function getTracksForTheme(themeId, customPlaylistId = null) {
@@ -324,6 +332,7 @@ module.exports = {
   fetchRapFrTracks,
   fetchRockTracks,
   getFreshTrackPreview,
+  getCachedTrackCover,
   parsePlaylistId,
   getTracksForTheme,
   cleanTitle

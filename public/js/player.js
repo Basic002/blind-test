@@ -2000,6 +2000,14 @@ socket.on('game_over_player', (data) => {
 
   switchView('gameover');
 
+  const recapDetails = document.getElementById('player-recap-details');
+  if (recapDetails && typeof window.renderGameRecap === 'function') {
+    const hasRecap = Array.isArray(data.recap) && data.recap.length > 0;
+    recapDetails.style.display = hasRecap ? 'block' : 'none';
+    recapDetails.open = false;
+    if (hasRecap) window.renderGameRecap(document.getElementById('player-recap-list'), data.recap, data.myRounds);
+  }
+
   if (data.gameMode) currentGameMode = data.gameMode;
   if (data.lives !== undefined) currentLives = data.lives;
   if (data.isEliminated !== undefined) isPlayerEliminated = Boolean(data.isEliminated);
@@ -2123,6 +2131,8 @@ socket.on('back_to_lobby', (data) => {
   isPlayerEliminated = false;
   const chartBtn = document.getElementById('btn-open-score-chart-player');
   if (chartBtn) chartBtn.style.display = 'none';
+  const recapDetails = document.getElementById('player-recap-details');
+  if (recapDetails) recapDetails.style.display = 'none';
   closePlayerChartModal();
   if (data && data.settings) {
     applyLobbyGameModeUI(data.settings, null, data.teamScores);

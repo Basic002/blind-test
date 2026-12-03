@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { getTracksForTheme, getFreshTrackPreview } = require('./deezerService');
+const { getTracksForTheme, getFreshTrackPreview, getCachedTrackCover } = require('./deezerService');
 const { THEMES } = require('../config/themes');
 const { sanitizeAvatar } = require('../utils/sanitize');
 const {
@@ -8,6 +8,7 @@ const {
   getCategoryFlags,
   getQuestionLabel,
   buildRoundOptions,
+  CATEGORIES,
   DIFFICULTIES,
   getDifficulty
 } = require('./gameContent');
@@ -709,8 +710,10 @@ class RoomManager {
       room.playedTrackIds.add(t.id);
     }
     room.currentRoundIndex = 0;
+    room.roundHistory = [];
 
     for (const player of room.players.values()) {
+      player.roundResults = [];
       player.score = 0;
       player.streak = 0;
       player.correctAnswersCount = 0;
@@ -982,6 +985,47 @@ class RoomManager {
     this.endRound(room);
   }
 
+  // Mémorise le résumé de la manche pour le récapitulatif de fin de partie.
+  recordRoundHistory(room, round) {
+    const track = round.track;
+    const category = round.category ? CATEGORIES[round.category] : null;
+    let correctCount = 0;
+    let answeredCount = 0;
+    let fastest = null;
+    for (const player of room.players.values()) {
+      if (player.pendingNextRound) continue;
+      if (!Array.isArray(player.roundResults)) player.roundResults = [];
+      const answer = player.lastAnswer;
+      player.roundResults.push({
+        round: room.currentRoundIndex + 1,
+        answered: Boolean(answer),
+        isCorrect: Boolean(answer && answer.isCorrect),
+        points: answer ? answer.pointsEarned : 0
+      });
+      if (!answer) continue;
+      answeredCount += 1;
+      if (answer.isCorrect) {
+        correctCount += 1;
+        if (!fastest || answer.responseTimeMs < fastest.ms) {
+          fastest = { nickname: player.nickname, ms: answer.responseTimeMs };
+        }
+      }
+    }
+    if (!Array.isArray(room.roundHistory)) room.roundHistory = [];
+    room.roundHistory.push({
+      round: room.currentRoundIndex + 1,
+      answer: category ? track[category.field] : null,
+      answerLabel: category ? category.optionLabel : null,
+      title: track.title,
+      artist: track.artist,
+      cover: track.cover || getCachedTrackCover(track.id),
+      deezerUrl: /^\d+$/.test(String(track.id)) ? `https://www.deezer.com/track/${track.id}` : null,
+      correctCount,
+      answeredCount,
+      fastest
+    });
+  }
+
   // Met en cache le lien d'extrait Deezer d'un morceau à l'avance (sans attendre le résultat).
   warmTrackPreview(track) {
     if (!track || !/^\d+$/.test(String(track.id))) return;
@@ -1037,6 +1081,8 @@ class RoomManager {
       player.scoreHistory.push(player.score);
     }
 
+    this.recordRoundHistory(room, round);
+
     const leaderboard = this.getPlayersList(room);
     const survivors = Array.from(room.players.values()).filter(p => !p.isEliminated);
     const wasMultiplayer = room.players.size >= 2;
@@ -1065,7 +1111,7 @@ class RoomManager {
         isCinema: Boolean(correctTrack.isCinema || round.isCinema),
         isSeries: Boolean(correctTrack.isSeries || round.isSeries),
         isGaming: Boolean(correctTrack.isGaming || round.isGaming),
-        cover: correctTrack.cover,
+        cover: correctTrack.cover || getCachedTrackCover(correctTrack.id),
         preview: correctTrack.preview
       },
       leaderboard,
@@ -1199,7 +1245,8 @@ class RoomManager {
       winningTeam,
       mvpPlayer,
       survivorsCount: survivors.length,
-      scoreHistory
+      scoreHistory,
+      recap: room.roundHistory || []
     });
 
     for (const [socketId, player] of room.players) {
@@ -1233,7 +1280,9 @@ class RoomManager {
         teamScores,
         winningTeam,
         isWinnerTeam,
-        scoreHistory
+        scoreHistory,
+        recap: room.roundHistory || [],
+        myRounds: player.roundResults || []
       });
     }
   }
