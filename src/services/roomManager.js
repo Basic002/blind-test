@@ -212,6 +212,8 @@ function calculateAwards(room, finalLeaderboard) {
 
 // Marge après la fin du chrono pour laisser arriver les réponses de dernière seconde.
 const ROUND_GRACE_MS = 500;
+// Mode sans écran : délai avant la révélation quand tout le monde a répondu.
+const HOSTLESS_ALL_ANSWERED_DELAY_MS = 1200;
 
 class RoomManager {
   constructor(io) {
@@ -252,8 +254,68 @@ class RoomManager {
     };
 
     this.rooms.set(roomCode, room);
-    this.socketToRoom.set(hostSocketId, roomCode);
+    if (hostSocketId) this.socketToRoom.set(hostSocketId, roomCode);
     return room;
+  }
+
+  // ===== Mode sans écran hôte =====
+  // Le salon est créé depuis un téléphone : son créateur devient « chef de salon »
+  // (réglages, lancement, pause) et chaque téléphone joue lui-même l'extrait.
+  createHostlessRoom(socketId, nickname, avatar, userId) {
+    const room = this.createRoom(null);
+    room.hostless = true;
+    room.leaderId = socketId;
+    try {
+      const { player } = this.joinRoom(room.code, socketId, nickname, avatar, userId);
+      return { room, player };
+    } catch (err) {
+      this.rooms.delete(room.code);
+      throw err;
+    }
+  }
+
+  emitToHost(room, event, payload) {
+    if (!room) return;
+    if (room.hostSocketId) {
+      this.io.to(room.hostSocketId).emit(event, payload);
+      return;
+    }
+    if (!room.hostless) return;
+    if (event === 'player_joined' || event === 'player_left') {
+      this.broadcastHostlessPlayers(room);
+    }
+  }
+
+  // Le chef de salon doit être connecté : sinon la main passe au premier joueur présent.
+  ensureLeader(room) {
+    if (!room.hostless) return;
+    const leader = room.players.get(room.leaderId);
+    if (leader && leader.connected !== false) return;
+    const next = Array.from(room.players.values()).find(p => p.connected !== false);
+    if (next) room.leaderId = next.id;
+  }
+
+  broadcastHostlessPlayers(room) {
+    if (!room.hostless) return;
+    this.ensureLeader(room);
+    this.io.to(room.code).emit('room_players', {
+      leaderId: room.leaderId,
+      players: Array.from(room.players.values()).map(p => ({
+        id: p.id,
+        nickname: p.nickname,
+        connected: p.connected !== false
+      }))
+    });
+  }
+
+  destroyRoom(room) {
+    this.clearRoomTimer(room);
+    if (room.countdownTimer) clearTimeout(room.countdownTimer);
+    for (const p of room.players.values()) {
+      if (p.disconnectTimer) clearTimeout(p.disconnectTimer);
+      this.socketToRoom.delete(p.id);
+    }
+    this.rooms.delete(room.code);
   }
 
   getRoom(roomCode) {
@@ -384,6 +446,7 @@ class RoomManager {
 
     foundPlayer.id = newSocketId;
     foundPlayer.connected = true;
+    if (room.hostless && room.leaderId === foundOldId) room.leaderId = newSocketId;
     room.players.set(newSocketId, foundPlayer);
     this.socketToRoom.set(newSocketId, room.code);
 
@@ -416,6 +479,10 @@ class RoomManager {
           artist: opt.artist
         })),
         duration: remainingDuration,
+        ...(room.hostless ? {
+          audioPreview: `/api/audio-preview/${round.track.id}`,
+          fallbackPreview: round.track.preview || null
+        } : {}),
         hasAnswered: Boolean(foundPlayer.hasAnswered),
         lastOptionId: foundPlayer.lastAnswer ? foundPlayer.lastAnswer.optionId : null
       };
@@ -449,6 +516,7 @@ class RoomManager {
     if (room.players.has(socketId)) {
       const player = room.players.get(socketId);
       player.connected = false;
+      if (room.hostless) this.broadcastHostlessPlayers(room);
       if (room.status === 'playing') {
         this.checkAllPlayersAnswered(room);
       }
@@ -462,7 +530,13 @@ class RoomManager {
         room.players.delete(player.id);
         this.socketToRoom.delete(player.id);
 
-        this.io.to(room.hostSocketId).emit('player_left', {
+        // Salon sans écran devenu vide : il est supprimé.
+        if (room.hostless && room.players.size === 0) {
+          this.destroyRoom(room);
+          return;
+        }
+
+        this.emitToHost(room, 'player_left', {
           playerId: player.id,
           nickname: player.nickname,
           players: this.getPlayersList(room)
@@ -540,7 +614,7 @@ class RoomManager {
       teamScores: this.getTeamScores(room),
       settings: room.settings
     });
-    this.io.to(room.hostSocketId).emit('player_joined', {
+    this.emitToHost(room, 'player_joined', {
       players: this.getPlayersList(room),
       teamScores: this.getTeamScores(room)
     });
@@ -557,7 +631,7 @@ class RoomManager {
       teamScores: this.getTeamScores(targetRoom),
       settings: targetRoom.settings
     });
-    this.io.to(targetRoom.hostSocketId).emit('player_joined', {
+    this.emitToHost(targetRoom, 'player_joined', {
       players: this.getPlayersList(targetRoom),
       teamScores: this.getTeamScores(targetRoom)
     });
@@ -577,7 +651,7 @@ class RoomManager {
       teamScores: this.getTeamScores(room),
       settings: room.settings
     });
-    this.io.to(room.hostSocketId).emit('player_joined', {
+    this.emitToHost(room, 'player_joined', {
       players: this.getPlayersList(room),
       teamScores: this.getTeamScores(room)
     });
@@ -803,7 +877,7 @@ class RoomManager {
 
     room.status = 'playing';
 
-    this.io.to(room.hostSocketId).emit('round_start_host', {
+    this.emitToHost(room, 'round_start_host', {
       roundIndex: room.currentRoundIndex + 1,
       totalRounds: room.gameTotalRounds,
       gameMode: room.settings.gameMode,
@@ -846,7 +920,11 @@ class RoomManager {
           title: opt.title,
           artist: opt.artist
         })),
-        duration
+        duration,
+        ...(room.hostless ? {
+          audioPreview: `/api/audio-preview/${currentTrack.id}`,
+          fallbackPreview: currentTrack.preview || null
+        } : {})
       });
     }
 
@@ -893,15 +971,13 @@ class RoomManager {
     const kickedSocket = this.io.sockets.sockets.get(playerId);
     if (kickedSocket) kickedSocket.leave(room.code);
 
-    if (room.hostSocketId) {
-      this.io.to(room.hostSocketId).emit('player_left', {
-        playerId,
-        nickname: player.nickname,
-        kicked: true,
-        players: this.getPlayersList(room),
-        teamScores: this.getTeamScores(room)
-      });
-    }
+    this.emitToHost(room, 'player_left', {
+      playerId,
+      nickname: player.nickname,
+      kicked: true,
+      players: this.getPlayersList(room),
+      teamScores: this.getTeamScores(room)
+    });
     if (room.status === 'playing') this.checkAllPlayersAnswered(room);
     return player;
   }
@@ -912,7 +988,8 @@ class RoomManager {
   }
 
   canControlRoom(room, socketId) {
-    return Boolean(room) && room.hostSocketId === socketId;
+    if (!room || !socketId) return false;
+    return room.hostSocketId === socketId || Boolean(room.hostless && room.leaderId === socketId);
   }
 
   // Pause : possible pendant une manche ou la révélation. Le temps restant est conservé
@@ -1067,7 +1144,7 @@ class RoomManager {
 
     // Pas de liste complète des joueurs ici : elle contient les avatars (jusqu'à 150 Ko chacun)
     // et l'hôte n'en a pas besoin à chaque réponse.
-    this.io.to(room.hostSocketId).emit('player_answered', {
+    this.emitToHost(room, 'player_answered', {
       playerId: socketId,
       answeredCount: round.answers.size,
       totalPlayers: room.players.size,
@@ -1075,6 +1152,7 @@ class RoomManager {
       allAnswered: this.haveAllPlayersAnswered(room),
       teamScores: this.getTeamScores(room)
     });
+    if (room.hostless) this.checkAllPlayersAnswered(room);
   }
 
   skipRound(roomCode, socketId) {
@@ -1146,7 +1224,10 @@ class RoomManager {
   checkAllPlayersAnswered(room) {
     if (!room.currentRound || room.status !== 'playing') return;
     if (this.haveAllPlayersAnswered(room)) {
-      this.io.to(room.hostSocketId).emit('all_players_answered');
+      if (room.hostless && !room.paused) {
+        this.scheduleRoomTimer(room, HOSTLESS_ALL_ANSWERED_DELAY_MS, () => this.endRound(room));
+      }
+      this.emitToHost(room, 'all_players_answered');
     }
   }
 
@@ -1191,7 +1272,7 @@ class RoomManager {
     const nextTrack = hasNextRound ? room.gameTracks[room.currentRoundIndex + 1] : null;
     this.warmTrackPreview(nextTrack);
 
-    this.io.to(room.hostSocketId).emit('round_ended_host', {
+    this.emitToHost(room, 'round_ended_host', {
       track: {
         id: correctTrack.id,
         title: correctTrack.title,
@@ -1242,6 +1323,10 @@ class RoomManager {
         teamId: player.teamId,
         teamScores: this.getTeamScores(room),
         gameMode: room.settings.gameMode,
+        ...(room.hostless ? {
+          cover: correctTrack.cover || getCachedTrackCover(correctTrack.id),
+          nextAudioPreview: nextTrack ? `/api/audio-preview/${nextTrack.id}` : null
+        } : {}),
         correctTrack: {
           title: correctTrack.title,
           artist: correctTrack.artist,
@@ -1334,7 +1419,7 @@ class RoomManager {
       teams: teamsScoreHistory
     };
 
-    this.io.to(room.hostSocketId).emit('game_over_host', {
+    this.emitToHost(room, 'game_over_host', {
       podium: finalLeaderboard.slice(0, 3),
       leaderboard: finalLeaderboard,
       awards,

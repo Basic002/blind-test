@@ -1520,6 +1520,11 @@ function setWaitingMessage(joinedMidGame) {
   if (joinedMidGame) {
     titleEl.textContent = 'Partie en cours !';
     messageEl.innerHTML = 'Tu rejoins la partie en route.<br>Tu joueras dès la prochaine manche...';
+  } else if (window.melovixHostless && window.melovixHostless.isActive()) {
+    titleEl.textContent = 'Prêt à jouer !';
+    messageEl.innerHTML = window.melovixHostless.isLeader()
+      ? 'Partie sans écran : règle la partie ci-dessous<br>et lance-la quand tout le monde est là.'
+      : 'Partie sans écran : la musique sera jouée<br>sur les téléphones. Le chef de salon va lancer la partie...';
   } else {
     titleEl.textContent = 'Prêt à jouer !';
     messageEl.innerHTML = 'Regardez le grand écran<br>L\'hôte va lancer la manche...';
@@ -1813,11 +1818,16 @@ function setPlayerPaused(paused) {
       <div class="game-pause-card">
         <div class="game-pause-icon" aria-hidden="true">⏸</div>
         <h2>Partie en pause</h2>
-        <p>L'hôte a mis la partie en pause. Le chrono reprendra là où il s'est arrêté.</p>
+        <p data-pause-text></p>
       </div>
     `;
     document.body.appendChild(playerPauseOverlay);
   }
+  const hostless = window.melovixHostless;
+  const who = hostless && hostless.isActive()
+    ? (hostless.isLeader() ? 'Tu as mis la partie en pause : appuie sur « Reprendre » pour continuer.' : 'Le chef de salon a mis la partie en pause.')
+    : 'L\'hôte a mis la partie en pause.';
+  playerPauseOverlay.querySelector('[data-pause-text]').textContent = `${who} Le chrono reprendra là où il s'est arrêté.`;
   playerPauseOverlay.style.display = paused ? 'flex' : 'none';
 }
 

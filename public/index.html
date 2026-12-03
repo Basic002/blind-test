@@ -180,6 +180,12 @@
         <button id="btn-join" class="btn btn-primary" style="margin-top: 0.35rem; padding: 1.1rem; font-size: 1.15rem; width: 100%;">
           Rejoindre la partie
         </button>
+        <div class="hostless-create">
+          <button type="button" id="btn-create-hostless" class="btn btn-secondary" style="width: 100%; padding: 0.85rem; font-size: 0.98rem;">
+            📱 Créer une partie sans écran
+          </button>
+          <p class="hostless-create-hint">Pas de télé ? Lance la partie depuis ce téléphone : la musique est jouée sur les téléphones.</p>
+        </div>
         <button type="button" id="btn-open-leaderboard-player" class="btn btn-secondary" data-open-leaderboard style="margin-top: 0.75rem; padding: 0.8rem; font-size: 0.95rem; width: 100%;">
           🏆 Classement global
         </button>
@@ -196,6 +202,8 @@
         Regardez le grand écran<br>
         L'hôte va lancer la manche...
       </p>
+
+      <div id="hostless-panel" class="hostless-panel" style="display: none;"></div>
 
       <div id="player-team-picker-section" style="display: none; margin-top: 1.5rem; text-align: center;">
         <div style="font-size: 0.8rem; font-weight: 700; color: var(--party-cyan); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.6rem;">Choisis ton équipe</div>
@@ -309,7 +317,8 @@
         </div>
       </div>
 
-      <p style="color: var(--text-muted); font-size: 1.05rem; font-weight: 600;">Regardez le podium sur le grand écran !</p>
+      <p id="gameover-hint" style="color: var(--text-muted); font-size: 1.05rem; font-weight: 600;">Regardez le podium sur le grand écran !</p>
+      <button type="button" id="btn-hostless-restart" class="btn btn-primary" style="display: none; width: 100%; margin-top: 0.75rem; padding: 0.95rem;">🔁 Rejouer avec le même salon</button>
 
       <button type="button" id="btn-open-score-chart-player" class="btn btn-secondary" style="width: 100%; margin-top: 1rem; display: none; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.85rem;">
         <span id="icon-btn-chart-player"></span>
@@ -778,6 +787,7 @@
   <div id="toast-container" class="toast-container"></div>
 
   <script src="/js/player.js"></script>
+  <script src="/js/hostless.js"></script>
   <script src="/js/cursor.js"></script>
   <script src="/js/wakelock.js"></script>
 </body>

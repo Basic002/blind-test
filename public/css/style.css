@@ -3448,3 +3448,63 @@ summary:focus-visible,
 /* ===== Exclusion d'un joueur ===== */
 .btn-kick-player { color: #ff5c7c; border-color: rgba(255, 51, 102, 0.55); }
 .btn-kick-player:hover { background: rgba(255, 51, 102, 0.12); border-color: #ff3366; }
+/* ===== Mode sans écran hôte ===== */
+.hostless-create { margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px dashed var(--border-card, #283770); }
+.hostless-create-hint { margin: 0.45rem 0 0; font-size: 0.8rem; color: var(--text-muted, #94a3b8); text-align: center; line-height: 1.4; }
+.hostless-panel { margin-top: 1.5rem; text-align: left; }
+.hostless-badge {
+  display: inline-block;
+  margin-bottom: 0.85rem;
+  padding: 0.3rem 0.8rem;
+  border-radius: 9999px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1.5px solid rgba(56, 189, 248, 0.5);
+  color: var(--party-cyan, #38bdf8);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.hostless-invite {
+  text-align: center;
+  padding: 1rem;
+  border-radius: 16px;
+  background: #0d1330;
+  border: 1.5px solid var(--border-card, #283770);
+}
+.hostless-code-label { font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary, #cbd5e1); }
+.hostless-code { font-size: 2.4rem; font-weight: 900; letter-spacing: 0.2em; color: var(--party-gold, #fbbf24); }
+.hostless-qr { width: 160px; height: 160px; margin: 0.5rem auto; display: block; border-radius: 12px; }
+.hostless-invite-hint { margin: 0.35rem 0 0; font-size: 0.82rem; color: var(--text-muted, #94a3b8); }
+.hostless-players { margin-top: 1rem; }
+.hostless-players-title { font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--party-cyan, #38bdf8); margin-bottom: 0.4rem; }
+.hostless-players ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.hostless-players li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+.hostless-players li.is-away { opacity: 0.5; }
+.hostless-settings { margin-top: 1rem; display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.hostless-settings label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary, #cbd5e1); }
+.hostless-settings label:first-child { grid-column: 1 / -1; }
+.hostless-settings select {
+  padding: 0.6rem 0.7rem;
+  border-radius: 12px;
+  background: #0d1330;
+  border: 2px solid #283770;
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.hostless-start { width: 100%; margin-top: 1rem; padding: 1rem; font-size: 1.1rem; }
+.hostless-wait { margin: 1rem 0 0; text-align: center; color: var(--text-secondary, #cbd5e1); font-weight: 600; }
+.hostless-sound { display: flex; align-items: center; justify-content: center; gap: 0.5rem; margin-top: 1rem; font-size: 0.88rem; font-weight: 600; color: var(--text-secondary, #cbd5e1); cursor: pointer; }
+.hostless-sound input { width: 18px; height: 18px; accent-color: var(--party-cyan, #38bdf8); }
+.leader-pause-btn { bottom: 5.5rem; right: 1rem; }

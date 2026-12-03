@@ -243,6 +243,30 @@ app.get('/play', (req, res) => {
 
 const roomManager = new RoomManager(io);
 
+function joinUrlFor(roomCode) {
+  return `${baseUrl}/?room=${roomCode}`;
+}
+
+function makeQrCode(url) {
+  return QRCode.toDataURL(url, {
+    margin: 2,
+    width: 280,
+    color: { dark: '#1e1b4b', light: '#ffffff' }
+  });
+}
+
+// Mode sans écran : qui est chef de salon, et de quoi régler la partie depuis le téléphone.
+function hostlessInfo(room) {
+  if (!room.hostless) return { hostless: false };
+  return {
+    hostless: true,
+    leaderId: room.leaderId,
+    themeId: room.themeId,
+    themes: THEMES,
+    joinUrl: joinUrlFor(room.code)
+  };
+}
+
 io.on('connection', (socket) => {
   socket.on('create_room', async () => {
     try {
@@ -276,7 +300,7 @@ io.on('connection', (socket) => {
   socket.on('update_settings', (settings) => {
     try {
       const room = roomManager.getRoomBySocket(socket.id);
-      if (room && room.hostSocketId === socket.id) {
+      if (room && roomManager.canControlRoom(room, socket.id)) {
         roomManager.updateSettings(room.code, settings);
         socket.emit('settings_updated', {
           settings: room.settings,
@@ -384,14 +408,45 @@ io.on('connection', (socket) => {
         teamScores: roomManager.getTeamScores(room),
         status: room.status,
         paused: Boolean(room.paused),
-        joinedMidGame: Boolean(player.joinedMidGame)
+        joinedMidGame: Boolean(player.joinedMidGame),
+        ...hostlessInfo(room)
       });
 
-      io.to(room.hostSocketId).emit('player_joined', {
+      roomManager.emitToHost(room, 'player_joined', {
         player,
         players: roomManager.getPlayersList(room),
         teamScores: roomManager.getTeamScores(room)
       });
+    } catch (err) {
+      socket.emit('join_error', { message: err.message });
+    }
+  });
+
+  // Partie sans écran hôte : le salon est créé depuis un téléphone, qui en devient le chef.
+  socket.on('create_room_hostless', async (payload) => {
+    try {
+      const clientIp = getClientIp(socket.handshake.headers, socket.handshake.address);
+      const rateCheck = searchLimiter.isAllowed(`socket:hostless:${clientIp}`);
+      if (!rateCheck.allowed) throw new Error(rateCheck.message);
+      if (roomManager.getRoomBySocket(socket.id)) throw new Error('Tu es déjà dans un salon.');
+
+      const { nickname, avatar, token } = payload || {};
+      const account = token ? accountManager.getUserByToken(token) : null;
+      const { room, player } = roomManager.createHostlessRoom(socket.id, nickname, avatar, account ? account.id : null);
+      socket.join(room.code);
+
+      socket.emit('join_success', {
+        roomCode: room.code,
+        player,
+        settings: room.settings,
+        teamScores: roomManager.getTeamScores(room),
+        status: room.status,
+        paused: false,
+        joinedMidGame: false,
+        ...hostlessInfo(room),
+        qrDataUrl: await makeQrCode(joinUrlFor(room.code))
+      });
+      roomManager.broadcastHostlessPlayers(room);
     } catch (err) {
       socket.emit('join_error', { message: err.message });
     }
@@ -409,8 +464,10 @@ io.on('connection', (socket) => {
         teamScores: roomManager.getTeamScores(room),
         status: room.status,
         paused: Boolean(room.paused),
-        roundData
+        roundData,
+        ...hostlessInfo(room)
       });
+      if (room.hostless) roomManager.broadcastHostlessPlayers(room);
     } catch (err) {
       socket.emit('rejoin_failed', { message: err.message });
     }
@@ -430,7 +487,7 @@ io.on('connection', (socket) => {
   socket.on('balance_teams', () => {
     try {
       const room = roomManager.getRoomBySocket(socket.id);
-      if (room && room.hostSocketId === socket.id && room.status === 'lobby') {
+      if (room && roomManager.canControlRoom(room, socket.id) && room.status === 'lobby') {
         roomManager.balanceTeams(room.code);
       }
     } catch (err) {
@@ -441,7 +498,7 @@ io.on('connection', (socket) => {
   socket.on('start_game', async () => {
     try {
       const room = roomManager.getRoomBySocket(socket.id);
-      if (room && room.hostSocketId === socket.id && room.status === 'lobby') {
+      if (room && roomManager.canControlRoom(room, socket.id) && room.status === 'lobby') {
         socket.emit('game_loading', { message: 'Chargement des extraits musicaux...' });
         await roomManager.startGame(room.code);
       }
@@ -463,14 +520,14 @@ io.on('connection', (socket) => {
 
   socket.on('restart_to_lobby', () => {
     const room = roomManager.getRoomBySocket(socket.id);
-    if (room && room.hostSocketId === socket.id) {
+    if (room && roomManager.canControlRoom(room, socket.id)) {
       roomManager.resetRoomToLobby(room.code);
     }
   });
 
   socket.on('skip_round', () => {
     const room = roomManager.getRoomBySocket(socket.id);
-    if (room && room.hostSocketId === socket.id) {
+    if (room && roomManager.canControlRoom(room, socket.id)) {
       roomManager.skipRound(room.code, socket.id);
     }
   });
@@ -556,7 +613,7 @@ io.on('connection', (socket) => {
 
   socket.on('host_quit_game', () => {
     const room = roomManager.getRoomBySocket(socket.id);
-    if (room && room.hostSocketId === socket.id) {
+    if (room && roomManager.canControlRoom(room, socket.id)) {
       roomManager.resetRoomToLobby(room.code);
     }
   });
