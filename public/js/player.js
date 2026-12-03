@@ -1510,6 +1510,20 @@ btnJoin.addEventListener('click', () => {
   });
 });
 
+// Texte de l'écran d'attente : salon normal ou arrivée en cours de partie.
+function setWaitingMessage(joinedMidGame) {
+  const titleEl = document.getElementById('waiting-title');
+  const messageEl = document.getElementById('waiting-message');
+  if (!titleEl || !messageEl) return;
+  if (joinedMidGame) {
+    titleEl.textContent = 'Partie en cours !';
+    messageEl.innerHTML = 'Tu rejoins la partie en route.<br>Tu joueras dès la prochaine manche...';
+  } else {
+    titleEl.textContent = 'Prêt à jouer !';
+    messageEl.innerHTML = 'Regardez le grand écran<br>L\'hôte va lancer la manche...';
+  }
+}
+
 function saveActiveRoomSession(roomCode, reconnectToken) {
   if (!roomCode || !reconnectToken) return;
   try {
@@ -1554,6 +1568,15 @@ socket.on('join_success', (data) => {
   document.getElementById('player-score-badge').textContent = `${data.player.score} pts`;
 
   applyLobbyGameModeUI(data.settings, data.player, data.teamScores);
+
+  const inProgress = data.status && data.status !== 'lobby';
+  setWaitingMessage(Boolean(data.joinedMidGame));
+  if (data.player && data.player.isEliminated) isPlayerEliminated = true;
+  if (inProgress) {
+    showToast('bolt', 'Partie en cours', data.player && data.player.isEliminated
+      ? 'Mode survie : tu suis la partie en spectateur'
+      : 'Tu joueras dès la prochaine manche !');
+  }
 
   vibrate(50);
   switchView('waiting');
@@ -1637,6 +1660,7 @@ socket.on('game_countdown', () => {
 
 function handleRoundStartPlayer(data) {
   hidePlayerCountdown();
+  setWaitingMessage(false);
   hasAnsweredCurrentRound = false;
   currentOptions = data.options;
   if (data.gameMode) currentGameMode = data.gameMode;
@@ -2103,6 +2127,7 @@ socket.on('back_to_lobby', (data) => {
   if (data && data.settings) {
     applyLobbyGameModeUI(data.settings, null, data.teamScores);
   }
+  setWaitingMessage(false);
   switchView('waiting');
   document.getElementById('player-score-badge').textContent = '0 pts';
   document.getElementById('player-streak-badge').style.display = 'none';

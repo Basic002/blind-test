@@ -331,7 +331,9 @@ io.on('connection', (socket) => {
         roomCode: room.code,
         player,
         settings: room.settings,
-        teamScores: roomManager.getTeamScores(room)
+        teamScores: roomManager.getTeamScores(room),
+        status: room.status,
+        joinedMidGame: Boolean(player.joinedMidGame)
       });
 
       io.to(room.hostSocketId).emit('player_joined', {

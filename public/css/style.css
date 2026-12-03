@@ -2965,3 +2965,26 @@ select.form-input option:checked,
     display: none !important;
   }
 }
+
+/* Annonce temporaire sur l'écran hôte (ex : un joueur rejoint en cours de partie) */
+.host-announcement {
+  position: fixed;
+  top: 1.25rem;
+  left: 50%;
+  transform: translate(-50%, -150%);
+  z-index: 9000;
+  padding: 0.75rem 1.5rem;
+  border-radius: 9999px;
+  background: rgba(13, 19, 48, 0.95);
+  border: 2px solid var(--party-cyan);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.1rem;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+  transition: transform 0.35s ease;
+  pointer-events: none;
+}
+
+.host-announcement.visible {
+  transform: translate(-50%, 0);
+}

@@ -1517,7 +1517,30 @@ document.getElementById('custom-playlist-input').addEventListener('input', sendS
 socket.on('player_joined', (data) => {
   currentPlayers = data.players;
   updateLobbyPlayers(data.players, data.teamScores);
+  // Arrivée en cours de partie : petite annonce sur le grand écran.
+  const lobbyVisible = views.lobby && views.lobby.classList.contains('active');
+  if (data.player && !lobbyVisible) {
+    showHostAnnouncement(`${data.player.nickname} rejoint la partie !`);
+  }
 });
+
+function showHostAnnouncement(text) {
+  let el = document.getElementById('host-announcement');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'host-announcement';
+    el.className = 'host-announcement';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.classList.remove('visible');
+  void el.offsetWidth;
+  el.classList.add('visible');
+  clearTimeout(el._hideTimer);
+  el._hideTimer = setTimeout(() => el.classList.remove('visible'), 3500);
+}
 
 socket.on('player_left', (data) => {
   currentPlayers = data.players;

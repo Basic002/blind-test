@@ -60,6 +60,18 @@ function pickMixTracks(tracks, count) {
   return picked;
 }
 
+function createGameStats() {
+  return {
+    correctCount: 0,
+    wrongCount: 0,
+    totalAnswerTimeMs: 0,
+    correctTimes: [],
+    bestStreak: 0,
+    lateAnswersCount: 0,
+    fastestAnswerMs: Infinity
+  };
+}
+
 function getThemeName(themeId) {
   const theme = THEMES.find(t => t.id === themeId);
   return theme ? theme.name : null;
@@ -256,10 +268,6 @@ class RoomManager {
       throw new Error('Salon introuvable. Vérifie le code !');
     }
 
-    if (room.status !== 'lobby') {
-      throw new Error('La partie a déjà commencé dans ce salon.');
-    }
-
     const rawNick = typeof nickname === 'string' ? nickname : 'Joueur';
     const cleanNick = rawNick.trim().substring(0, 16);
     if (!cleanNick || cleanNick.length < 2 || cleanNick.length > 16) {
@@ -293,6 +301,14 @@ class RoomManager {
 
     const assignedTeam = this.getNextBalancedTeam(room);
 
+    // Arrivée en cours de partie : le joueur attend la manche suivante, avec 0 point
+    // pour les manches déjà jouées. En survie, il arrive en spectateur (pas de vies gratuites).
+    const roundInProgress = room.status === 'playing' || room.status === 'round_result';
+    const roundsAlreadyEnded = room.status === 'round_result'
+      ? room.currentRoundIndex + 1
+      : (room.status === 'playing' ? room.currentRoundIndex : 0);
+    const lateSurvivalJoin = roundInProgress && room.settings.gameMode === 'survival';
+
     const player = {
       id: socketId,
       reconnectToken: crypto.randomBytes(16).toString('hex'),
@@ -309,12 +325,15 @@ class RoomManager {
       correctAnswersCount: 0,
       hasAnswered: false,
       lastAnswer: null,
-      lives: room.settings.survivalLives || 3,
-      isEliminated: false,
+      lives: lateSurvivalJoin ? 0 : (room.settings.survivalLives || 3),
+      isEliminated: lateSurvivalJoin,
       eliminatedAtRound: null,
       teamId: assignedTeam,
       teamScoreContributed: 0,
-      scoreHistory: [0]
+      scoreHistory: new Array(roundsAlreadyEnded + 1).fill(0),
+      pendingNextRound: room.status === 'playing',
+      joinedMidGame: roundInProgress,
+      gameStats: createGameStats()
     };
 
     room.players.set(socketId, player);
@@ -362,7 +381,7 @@ class RoomManager {
     this.socketToRoom.set(newSocketId, room.code);
 
     let roundData = null;
-    if (room.status === 'playing' && room.currentRound) {
+    if (room.status === 'playing' && room.currentRound && !foundPlayer.pendingNextRound) {
       const round = room.currentRound;
       const elapsedSec = (Date.now() - round.startedAt) / 1000;
       const remainingDuration = Math.max(1, Math.ceil(round.duration - elapsedSec));
@@ -755,6 +774,7 @@ class RoomManager {
     for (const player of room.players.values()) {
       player.hasAnswered = false;
       player.lastAnswer = null;
+      player.pendingNextRound = false;
     }
 
     const duration = room.settings.roundDuration;
@@ -834,7 +854,8 @@ class RoomManager {
     if (!room || room.status !== 'playing' || !room.currentRound) return;
 
     const player = room.players.get(socketId);
-    if (!player || player.hasAnswered) return;
+    // Un joueur arrivé pendant la manche n'a pas reçu les propositions : il joue à la suivante.
+    if (!player || player.hasAnswered || player.pendingNextRound) return;
 
     const round = room.currentRound;
     const now = Date.now();
@@ -971,7 +992,7 @@ class RoomManager {
   getActivePlayers(room) {
     const isSurvival = room.settings.gameMode === 'survival';
     return Array.from(room.players.values())
-      .filter(p => p.connected !== false && !(isSurvival && p.isEliminated));
+      .filter(p => p.connected !== false && !p.pendingNextRound && !(isSurvival && p.isEliminated));
   }
 
   haveAllPlayersAnswered(room) {
@@ -999,7 +1020,7 @@ class RoomManager {
 
     if (room.settings.gameMode === 'survival') {
       for (const player of room.players.values()) {
-        if (!player.isEliminated && !player.hasAnswered) {
+        if (!player.isEliminated && !player.hasAnswered && !player.pendingNextRound) {
           player.lives = Math.max(0, (player.lives || 1) - 1);
           if (player.lives === 0) {
             player.isEliminated = true;
@@ -1058,6 +1079,8 @@ class RoomManager {
     });
 
     for (const [socketId, player] of room.players) {
+      // Arrivé pendant cette manche : rien à révéler, il reste sur l'écran d'attente.
+      if (player.pendingNextRound) continue;
       const answer = player.lastAnswer || { isCorrect: false, pointsEarned: 0 };
       const rank = leaderboard.findIndex(p => p.id === socketId) + 1;
 
