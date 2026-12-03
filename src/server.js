@@ -130,6 +130,40 @@ app.get('/api/leaderboard', (req, res) => {
   res.json({ sort, players: accountManager.getLeaderboard(sort, 20) });
 });
 
+// Compte authentifié par le jeton de session (en-tête Authorization: Bearer ...).
+function getAuthUser(req) {
+  const authHeader = req.headers.authorization;
+  const token = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : null;
+  return accountManager.getUserByToken(token);
+}
+
+app.get('/api/friends', (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Connecte-toi pour voir tes amis.' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(accountManager.getFriends(user.id));
+});
+
+app.post('/api/friends', searchLimiter.middleware(), (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Connecte-toi pour ajouter des amis.' });
+  try {
+    res.json(accountManager.addFriend(user.id, (req.body || {}).username));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/friends/:friendId', (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Non authentifié' });
+  try {
+    res.json(accountManager.removeFriend(user.id, req.params.friendId));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.get('/api/profile/:userId', (req, res) => {
   const user = accountManager.getUserById(req.params.userId);
   if (!user) return res.status(404).json({ error: 'Utilisateur introuvable' });

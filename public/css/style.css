@@ -3370,3 +3370,35 @@ summary:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+/* ===== Amis & rivaux ===== */
+.friends-add-form {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0 1.25rem 0.75rem;
+}
+.friends-add-form .form-input { flex: 1; min-width: 0; padding: 0.7rem 0.9rem; }
+.friends-add-form .btn { padding: 0.7rem 1rem; width: auto; }
+.friends-rival {
+  margin: 0 0 0.75rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 12px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.leaderboard-global-row.is-me { box-shadow: inset 0 0 0 1.5px var(--party-cyan, #38bdf8); background: rgba(56, 189, 248, 0.08); }
+.friends-remove-btn,
+.friends-add-btn {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-card, #283770);
+  background: transparent;
+  color: var(--text-secondary, #cbd5e1);
+  font-weight: 800;
+  cursor: pointer;
+}
+.friends-add-btn { color: var(--party-cyan, #38bdf8); border-color: currentColor; font-size: 1.1rem; }
+.friends-remove-btn:hover { color: #ef4444; border-color: #ef4444; }

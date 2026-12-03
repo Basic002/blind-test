@@ -21,6 +21,7 @@ const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const DUMMY_SALT = crypto.randomBytes(16).toString('hex');
 const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_SESSIONS_PER_USER = 5;
+const MAX_FRIENDS = 50;
 
 // Seule l'empreinte des jetons est stockée : une fuite de accounts.json ne permet pas de se connecter.
 function hashToken(token) {
@@ -532,22 +533,89 @@ class AccountManager {
       .filter(u => key !== 'accuracy' || (u.stats?.totalAnswers || 0) >= MIN_ANSWERS_FOR_ACCURACY)
       .sort((a, b) => valueOf(b) - valueOf(a) || (b.progression?.xp || 0) - (a.progression?.xp || 0))
       .slice(0, safeLimit)
-      .map((u, idx) => {
-        const levelInfo = getLevelInfo(u.progression?.xp || 0);
-        return {
-          rank: idx + 1,
-          id: u.id,
-          username: u.username,
-          avatar: u.avatar,
-          level: levelInfo.level,
-          title: levelInfo.title,
-          xp: u.progression?.xp || 0,
-          gamesPlayed: u.stats?.gamesPlayed || 0,
-          gamesWon: u.stats?.gamesWon || 0,
-          totalPoints: u.stats?.totalPoints || 0,
-          accuracy: Math.round(accuracyOf(u) * 100)
-        };
-      });
+      .map((u, idx) => ({ rank: idx + 1, ...this.publicSummary(u) }));
+  }
+
+  // Résumé public d'un compte (classements, amis) : aucune donnée sensible.
+  publicSummary(u) {
+    const levelInfo = getLevelInfo(u.progression?.xp || 0);
+    const totalAnswers = u.stats?.totalAnswers || 0;
+    return {
+      id: u.id,
+      username: u.username,
+      avatar: u.avatar,
+      level: levelInfo.level,
+      title: levelInfo.title,
+      xp: u.progression?.xp || 0,
+      gamesPlayed: u.stats?.gamesPlayed || 0,
+      gamesWon: u.stats?.gamesWon || 0,
+      totalPoints: u.stats?.totalPoints || 0,
+      accuracy: totalAnswers > 0 ? Math.round(((u.stats.totalCorrectAnswers || 0) / totalAnswers) * 100) : 0
+    };
+  }
+
+  // ===== Amis & rivaux =====
+  // Un joueur suit jusqu'à MAX_FRIENDS autres comptes (sans validation : c'est un suivi
+  // à sens unique, comme un abonnement). "Mutuel" quand les deux se suivent.
+  addFriend(userId, username) {
+    const user = this.accounts.get(userId);
+    if (!user) throw new Error('Compte introuvable.');
+    const cleanName = typeof username === 'string' ? username.trim().toLowerCase() : '';
+    const friendId = cleanName ? this.usernameIndex.get(cleanName) : null;
+    if (!friendId) throw new Error('Aucun joueur ne porte ce pseudo.');
+    if (friendId === userId) throw new Error('Tu ne peux pas t\'ajouter toi-même.');
+    if (!Array.isArray(user.friends)) user.friends = [];
+    if (!user.friends.includes(friendId)) {
+      if (user.friends.length >= MAX_FRIENDS) throw new Error(`${MAX_FRIENDS} amis maximum.`);
+      user.friends.push(friendId);
+      this.saveStorage();
+    }
+    return this.getFriends(userId);
+  }
+
+  removeFriend(userId, friendId) {
+    const user = this.accounts.get(userId);
+    if (!user) throw new Error('Compte introuvable.');
+    if (Array.isArray(user.friends) && user.friends.includes(friendId)) {
+      user.friends = user.friends.filter(id => id !== friendId);
+      this.saveStorage();
+    }
+    return this.getFriends(userId);
+  }
+
+  // Classement du joueur parmi ses amis (par XP) et son rival : l'ami juste devant lui,
+  // ou, s'il est en tête, celui qui le talonne.
+  getFriends(userId) {
+    const user = this.accounts.get(userId);
+    if (!user) throw new Error('Compte introuvable.');
+    const friendIds = (Array.isArray(user.friends) ? user.friends : []).filter(id => this.accounts.has(id));
+    if (Array.isArray(user.friends) && friendIds.length !== user.friends.length) {
+      user.friends = friendIds;
+      this.saveStorage();
+    }
+
+    const ranking = [user, ...friendIds.map(id => this.accounts.get(id))]
+      .map(u => ({
+        ...this.publicSummary(u),
+        isMe: u.id === userId,
+        isMutual: u.id !== userId && Array.isArray(u.friends) && u.friends.includes(userId)
+      }))
+      .sort((a, b) => b.xp - a.xp || b.gamesWon - a.gamesWon)
+      .map((entry, idx) => ({ rank: idx + 1, ...entry }));
+
+    const myIndex = ranking.findIndex(e => e.isMe);
+    let rival = null;
+    if (ranking.length > 1) {
+      const rivalEntry = myIndex > 0 ? ranking[myIndex - 1] : ranking[myIndex + 1];
+      rival = {
+        id: rivalEntry.id,
+        username: rivalEntry.username,
+        ahead: myIndex > 0,
+        xpGap: Math.abs(rivalEntry.xp - ranking[myIndex].xp)
+      };
+    }
+
+    return { friends: ranking, rival, myRank: myIndex + 1, maxFriends: MAX_FRIENDS };
   }
 
   getAchievementsForUser(userId) {

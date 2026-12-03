@@ -897,6 +897,8 @@ if (roomParam) {
 
 function applyUserState(user) {
   currentUser = user;
+  const friendsBtn = document.getElementById('btn-open-friends');
+  if (friendsBtn) friendsBtn.style.display = user ? 'block' : 'none';
   if (user) {
     document.getElementById('player-avatar-badge').innerHTML = renderAvatar(user.avatar || 'fox', 32);
     document.getElementById('player-name-badge').textContent = user.username;

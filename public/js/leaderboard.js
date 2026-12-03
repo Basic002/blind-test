@@ -54,6 +54,18 @@
       if (e.target === overlay || e.target.closest('[data-close-leaderboard]')) close();
       const tab = e.target.closest('.leaderboard-tab');
       if (tab) load(tab.dataset.sort);
+      const addBtn = e.target.closest('[data-add-friend]');
+      if (addBtn && window.melovixFriends) {
+        const name = addBtn.dataset.addFriend;
+        const status = overlay.querySelector('.leaderboard-status');
+        window.melovixFriends.add(name)
+          .then(() => {
+            status.textContent = `${name} a été ajouté à tes amis.`;
+            addBtn.textContent = '✓';
+            addBtn.disabled = true;
+          })
+          .catch(err => { status.textContent = err.message; });
+      }
     });
     overlay.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') close();
@@ -90,6 +102,7 @@
       const data = await res.json();
       if (seq !== requestSeq) return;
       const players = data.players || [];
+      const canAddFriends = Boolean(window.melovixFriends && window.melovixFriends.isLoggedIn());
       status.textContent = players.length
         ? (currentSort === 'accuracy' ? 'Joueurs ayant donné au moins 20 réponses.' : '')
         : 'Aucun joueur classé pour le moment : crée un compte et joue une partie !';
@@ -102,6 +115,7 @@
             <small>Nv.${p.level} · ${escapeText(p.title)} · ${p.gamesPlayed} partie${p.gamesPlayed > 1 ? 's' : ''}</small>
           </span>
           <span class="leaderboard-global-value">${escapeText(valueFor(p, currentSort))}</span>
+          ${canAddFriends ? `<button type="button" class="friends-add-btn" data-add-friend="${escapeText(p.username)}" aria-label="Ajouter ${escapeText(p.username)} à mes amis" title="Ajouter en ami">+</button>` : ''}
         </li>
       `).join('');
     } catch (err) {
