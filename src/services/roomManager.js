@@ -280,6 +280,9 @@ class RoomManager {
     if (!USERNAME_REGEX.test(cleanNick)) {
       throw new Error('Le pseudo ne peut contenir que des lettres, chiffres, espaces, tirets et underscores.');
     }
+    if (this.isKicked(room, cleanNick, userId)) {
+      throw new Error('Tu as été exclu de ce salon par l\'hôte.');
+    }
     for (const player of room.players.values()) {
       if (player.nickname.toLowerCase() === cleanNick.toLowerCase()) {
         throw new Error('Ce pseudo est déjà pris dans ce salon.');
@@ -868,6 +871,44 @@ class RoomManager {
     room.roundTimer = null;
     room.roundTimerAction = null;
     room.paused = null;
+  }
+
+  // Exclusion par l'hôte : le joueur est retiré et ne peut plus revenir dans ce salon
+  // (ni avec le même pseudo, ni avec le même compte).
+  kickPlayer(roomCode, socketId, playerId) {
+    const room = this.getRoom(roomCode);
+    if (!this.canControlRoom(room, socketId) || typeof playerId !== 'string' || playerId === socketId) return null;
+    const player = room.players.get(playerId);
+    if (!player) return null;
+
+    if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
+    room.players.delete(playerId);
+    this.socketToRoom.delete(playerId);
+
+    if (!room.kicked) room.kicked = { nicknames: new Set(), userIds: new Set() };
+    room.kicked.nicknames.add(player.nickname.toLowerCase());
+    if (player.userId) room.kicked.userIds.add(player.userId);
+
+    this.io.to(playerId).emit('kicked', { message: 'L\'hôte t\'a exclu du salon.' });
+    const kickedSocket = this.io.sockets.sockets.get(playerId);
+    if (kickedSocket) kickedSocket.leave(room.code);
+
+    if (room.hostSocketId) {
+      this.io.to(room.hostSocketId).emit('player_left', {
+        playerId,
+        nickname: player.nickname,
+        kicked: true,
+        players: this.getPlayersList(room),
+        teamScores: this.getTeamScores(room)
+      });
+    }
+    if (room.status === 'playing') this.checkAllPlayersAnswered(room);
+    return player;
+  }
+
+  isKicked(room, nickname, userId) {
+    if (!room.kicked) return false;
+    return room.kicked.nicknames.has(String(nickname).toLowerCase()) || Boolean(userId && room.kicked.userIds.has(userId));
   }
 
   canControlRoom(room, socketId) {

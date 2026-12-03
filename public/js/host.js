@@ -131,6 +131,11 @@ async function openHostPlayerProfile(playerId, userId) {
 
   const inGamePlayer = (currentPlayers || []).find(p => (playerId && p.id === playerId) || (userId && p.userId === userId));
 
+  // Exclusion possible pour tout joueur présent dans le salon.
+  hostProfilePlayer = inGamePlayer || null;
+  const kickBtn = document.getElementById('btn-kick-player');
+  if (kickBtn) kickBtn.style.display = inGamePlayer ? 'block' : 'none';
+
   const fallbackAvatar = inGamePlayer ? inGamePlayer.avatar : 'fox';
   const fallbackNick = inGamePlayer ? inGamePlayer.nickname : 'Joueur';
   const fallbackLvl = inGamePlayer ? (inGamePlayer.level || 1) : 1;
@@ -244,6 +249,21 @@ async function openHostPlayerProfile(playerId, userId) {
     modal.style.display = 'flex';
   }
 }
+
+let hostProfilePlayer = null;
+
+document.getElementById('btn-kick-player')?.addEventListener('click', async () => {
+  const target = hostProfilePlayer;
+  if (!target) return;
+  closeHostPlayerProfile();
+  const confirmed = await showHostDialog({
+    title: 'Exclure ce joueur ?',
+    message: `${target.nickname} quittera le salon et ne pourra plus y revenir (ni avec ce pseudo, ni avec ce compte).`,
+    confirmText: 'Exclure',
+    danger: true
+  });
+  if (confirmed) socket.emit('kick_player', { playerId: target.id });
+});
 
 document.getElementById('btn-close-host-profile')?.addEventListener('click', closeHostPlayerProfile);
 document.getElementById('btn-close-host-profile-bottom')?.addEventListener('click', closeHostPlayerProfile);
@@ -1620,6 +1640,10 @@ function showHostAnnouncement(text) {
 socket.on('player_left', (data) => {
   currentPlayers = data.players;
   updateLobbyPlayers(data.players, data.teamScores);
+  // En pleine partie, le joueur disparaît aussi de la liste de la manche.
+  const roundChip = document.getElementById(`round-player-${data.playerId}`);
+  if (roundChip) roundChip.remove();
+  if (data.kicked) showHostAnnouncement(`Exclusion : ${data.nickname} ne fait plus partie du salon`);
 });
 
 function updateLobbyPlayers(players, teamScores) {

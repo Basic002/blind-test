@@ -3445,3 +3445,6 @@ summary:focus-visible,
 .game-pause-card p { color: var(--text-secondary, #cbd5e1); margin: 0 0 1.25rem; line-height: 1.5; }
 .game-pause-card p:last-child { margin-bottom: 0; }
 .game-pause-icon { font-size: 3rem; }
+/* ===== Exclusion d'un joueur ===== */
+.btn-kick-player { color: #ff5c7c; border-color: rgba(255, 51, 102, 0.55); }
+.btn-kick-player:hover { background: rgba(255, 51, 102, 0.12); border-color: #ff3366; }

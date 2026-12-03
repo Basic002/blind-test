@@ -475,6 +475,11 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('kick_player', (payload) => {
+    const room = roomManager.getRoomBySocket(socket.id);
+    if (room) roomManager.kickPlayer(room.code, socket.id, payload && payload.playerId);
+  });
+
   socket.on('pause_game', () => {
     const room = roomManager.getRoomBySocket(socket.id);
     if (room) roomManager.pauseGame(room.code, socket.id);

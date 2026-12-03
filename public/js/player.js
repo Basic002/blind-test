@@ -1638,6 +1638,19 @@ socket.on('room_closed', (data) => {
   showToast('wave', 'Salon fermé', (data && data.message) || 'L\'hôte a fermé le salon');
 });
 
+socket.on('kicked', (data) => {
+  clearActiveRoomSession();
+  hidePlayerCountdown();
+  if (playerTimerInterval) clearInterval(playerTimerInterval);
+  switchView('join');
+  if (btnJoin) {
+    btnJoin.disabled = false;
+    btnJoin.textContent = 'Rejoindre la partie';
+  }
+  showToast('bolt', 'Exclu du salon', (data && data.message) || 'L\'hôte t\'a exclu du salon.');
+  vibrate([80, 40, 80]);
+});
+
 socket.on('settings_updated', (data) => {
   applyLobbyGameModeUI(data.settings, null, data.teamScores);
 });

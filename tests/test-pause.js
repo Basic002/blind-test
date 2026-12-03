@@ -97,7 +97,11 @@ async function run() {
   console.log('\n🎉 TEST « PAUSE ET REPRISE » VALIDÉ !');
 }
 
-run().then(() => process.exit(0)).catch(err => {
+// Sous Windows, quitter pendant que les connexions se ferment peut faire planter Node :
+// on laisse quelques instants avant de sortir.
+const exitSoon = code => setTimeout(() => process.exit(code), 300);
+
+run().then(() => exitSoon(0)).catch(err => {
   console.error('❌ Échec du test :', err);
-  process.exit(1);
+  exitSoon(1);
 });
