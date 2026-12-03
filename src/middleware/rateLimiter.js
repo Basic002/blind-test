@@ -1,3 +1,5 @@
+const { getClientIp } = require('../utils/clientIp');
+
 class SimpleRateLimiter {
   constructor(windowMs = 60000, maxAttempts = 10, message = 'Trop de requêtes, veuillez réessayer plus tard.') {
     this.windowMs = windowMs;
@@ -44,7 +46,7 @@ class SimpleRateLimiter {
 
   middleware() {
     return (req, res, next) => {
-      const ip = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
+      const ip = getClientIp(req.headers, req.socket?.remoteAddress);
       const key = `${req.path}:${ip}`;
       const check = this.isAllowed(key);
       if (!check.allowed) {

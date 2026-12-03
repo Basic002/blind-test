@@ -4,7 +4,6 @@ const { Server } = require('socket.io');
 const path = require('path');
 const os = require('os');
 const QRCode = require('qrcode');
-const cors = require('cors');
 
 const { THEMES } = require('./config/themes');
 const { ACHIEVEMENTS } = require('./config/achievements');
@@ -13,12 +12,13 @@ const RoomManager = require('./services/roomManager');
 const accountManager = require('./services/accountManager');
 const { authLimiter, registerLimiter } = require('./middleware/rateLimiter');
 const { getFreshTrackPreview } = require('./services/deezerService');
+const { getClientIp, TRUST_PROXY } = require('./utils/clientIp');
 
 const app = express();
+app.set('trust proxy', TRUST_PROXY);
 const server = http.createServer(app);
-const io = new Server(server, {
-  cors: { origin: '*' }
-});
+// Pas d'en-têtes CORS : l'écran hôte et les manettes sont servis par ce même serveur.
+const io = new Server(server);
 
 const PORT = process.env.PORT || 3000;
 
@@ -50,7 +50,6 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(cors());
 // Corps JSON limités à 10 Ko (protection mémoire) ; seule la route d'avatar accepte une photo.
 const jsonSmall = express.json({ limit: '10kb' });
 const jsonAvatar = express.json({ limit: '200kb' });
@@ -225,7 +224,7 @@ io.on('connection', (socket) => {
 
   socket.on('auth_register', async (data) => {
     try {
-      const clientIp = socket.handshake.headers['x-forwarded-for'] || socket.handshake.address || 'unknown';
+      const clientIp = getClientIp(socket.handshake.headers, socket.handshake.address);
       const rateCheck = registerLimiter.isAllowed(`socket:register:${clientIp}`);
       if (!rateCheck.allowed) {
         return socket.emit('auth_error', { message: rateCheck.message });
@@ -240,7 +239,7 @@ io.on('connection', (socket) => {
 
   socket.on('auth_login', async (data) => {
     try {
-      const clientIp = socket.handshake.headers['x-forwarded-for'] || socket.handshake.address || 'unknown';
+      const clientIp = getClientIp(socket.handshake.headers, socket.handshake.address);
       const rateCheck = authLimiter.isAllowed(`socket:login:${clientIp}`);
       if (!rateCheck.allowed) {
         return socket.emit('auth_error', { message: rateCheck.message });
