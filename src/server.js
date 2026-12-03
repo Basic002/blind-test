@@ -65,20 +65,20 @@ app.get('/api/achievements', (req, res) => {
   res.json({ achievements: ACHIEVEMENTS, levels: LEVELS });
 });
 
-app.post('/api/auth/register', registerLimiter.middleware(), (req, res) => {
+app.post('/api/auth/register', registerLimiter.middleware(), async (req, res) => {
   try {
     const { username, password, avatar } = req.body || {};
-    const result = accountManager.register(username, password, avatar);
+    const result = await accountManager.register(username, password, avatar);
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
 });
 
-app.post('/api/auth/login', authLimiter.middleware(), (req, res) => {
+app.post('/api/auth/login', authLimiter.middleware(), async (req, res) => {
   try {
     const { username, password } = req.body || {};
-    const result = accountManager.login(username, password);
+    const result = await accountManager.login(username, password);
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -223,7 +223,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('auth_register', (data) => {
+  socket.on('auth_register', async (data) => {
     try {
       const clientIp = socket.handshake.headers['x-forwarded-for'] || socket.handshake.address || 'unknown';
       const rateCheck = registerLimiter.isAllowed(`socket:register:${clientIp}`);
@@ -231,14 +231,14 @@ io.on('connection', (socket) => {
         return socket.emit('auth_error', { message: rateCheck.message });
       }
       if (!data) throw new Error('Données manquantes');
-      const result = accountManager.register(data.username, data.password, data.avatar);
+      const result = await accountManager.register(data.username, data.password, data.avatar);
       socket.emit('auth_success', result);
     } catch (err) {
       socket.emit('auth_error', { message: err.message || 'Erreur lors de la création du compte' });
     }
   });
 
-  socket.on('auth_login', (data) => {
+  socket.on('auth_login', async (data) => {
     try {
       const clientIp = socket.handshake.headers['x-forwarded-for'] || socket.handshake.address || 'unknown';
       const rateCheck = authLimiter.isAllowed(`socket:login:${clientIp}`);
@@ -246,7 +246,7 @@ io.on('connection', (socket) => {
         return socket.emit('auth_error', { message: rateCheck.message });
       }
       if (!data) throw new Error('Données manquantes');
-      const result = accountManager.login(data.username, data.password);
+      const result = await accountManager.login(data.username, data.password);
       socket.emit('auth_success', result);
     } catch (err) {
       socket.emit('auth_error', { message: err.message || 'Erreur de connexion' });

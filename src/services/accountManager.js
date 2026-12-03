@@ -13,6 +13,29 @@ const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 
 const USERNAME_REGEX = /^[\p{L}\p{N}_\- ]{2,16}$/u;
 const SAVE_DELAY_MS = 1000;
+const MIN_PASSWORD_LENGTH = 6;
+const MAX_PASSWORD_LENGTH = 128;
+// scrypt : coûteux en mémoire, donc bien plus résistant au cassage par GPU que PBKDF2 à 10 000 tours.
+const SCRYPT_KEYLEN = 64;
+const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+const DUMMY_SALT = crypto.randomBytes(16).toString('hex');
+
+function scryptAsync(password, salt) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, SCRYPT_KEYLEN, SCRYPT_OPTIONS, (err, key) => (err ? reject(err) : resolve(key)));
+  });
+}
+
+function pbkdf2Async(password, salt) {
+  return new Promise((resolve, reject) => {
+    crypto.pbkdf2(password, salt, 10000, 64, 'sha512', (err, key) => (err ? reject(err) : resolve(key)));
+  });
+}
+
+function safeEqualHex(expectedHex, actualBuffer) {
+  const expected = Buffer.from(String(expectedHex || ''), 'hex');
+  return expected.length === actualBuffer.length && crypto.timingSafeEqual(expected, actualBuffer);
+}
 
 class AccountManager {
   constructor() {
@@ -118,8 +141,23 @@ class AccountManager {
     }
   }
 
-  hashPassword(password, salt) {
-    return crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
+  // Calculé hors du fil principal : un login ne bloque plus les autres joueurs.
+  async hashPassword(password, salt) {
+    return (await scryptAsync(password, salt)).toString('hex');
+  }
+
+  // Les comptes créés avant scrypt (sans passwordAlgo) sont vérifiés en PBKDF2 puis migrés.
+  async verifyPassword(user, password) {
+    if (user.passwordAlgo === 'scrypt') {
+      return safeEqualHex(user.passwordHash, await scryptAsync(password, user.salt));
+    }
+    const ok = safeEqualHex(user.passwordHash, await pbkdf2Async(password, user.salt));
+    if (ok) {
+      user.salt = crypto.randomBytes(16).toString('hex');
+      user.passwordHash = await this.hashPassword(password, user.salt);
+      user.passwordAlgo = 'scrypt';
+    }
+    return ok;
   }
 
   generateToken() {
@@ -147,7 +185,7 @@ class AccountManager {
     };
   }
 
-  register(username, password, avatar = 'fox') {
+  async register(username, password, avatar = 'fox') {
     if (typeof username !== 'string') {
       throw new Error('Le pseudo est invalide.');
     }
@@ -159,11 +197,11 @@ class AccountManager {
       throw new Error('Le pseudo ne peut contenir que des lettres, chiffres, espaces, tirets et underscores.');
     }
 
-    if (typeof password !== 'string' || password.length < 4) {
-      throw new Error('Le mot de passe doit faire au moins 4 caractères.');
+    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+      throw new Error(`Le mot de passe doit faire au moins ${MIN_PASSWORD_LENGTH} caractères.`);
     }
-    if (password.length > 128) {
-      throw new Error('Le mot de passe ne peut pas dépasser 128 caractères.');
+    if (password.length > MAX_PASSWORD_LENGTH) {
+      throw new Error(`Le mot de passe ne peut pas dépasser ${MAX_PASSWORD_LENGTH} caractères.`);
     }
 
     const cleanAvatar = sanitizeAvatar(avatar);
@@ -175,13 +213,18 @@ class AccountManager {
 
     const id = 'usr_' + crypto.randomBytes(8).toString('hex');
     const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = this.hashPassword(password, salt);
+    const passwordHash = await this.hashPassword(password, salt);
+    // Le pseudo a pu être pris pendant le calcul du hash.
+    if (this.usernameIndex.has(lower)) {
+      throw new Error('Ce pseudonyme est déjà utilisé.');
+    }
     const token = this.generateToken();
 
     const user = {
       id,
       username: cleanUsername,
       passwordHash,
+      passwordAlgo: 'scrypt',
       salt,
       avatar: cleanAvatar,
       tokens: [token],
@@ -217,27 +260,24 @@ class AccountManager {
     };
   }
 
-  login(username, password) {
+  async login(username, password) {
     if (typeof username !== 'string' || typeof password !== 'string') {
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
-    if (password.length > 128) {
+    if (password.length > MAX_PASSWORD_LENGTH) {
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
 
     const cleanUsername = username.trim().toLowerCase();
     const id = this.usernameIndex.get(cleanUsername);
-    if (!id) {
+    const user = id ? this.accounts.get(id) : null;
+    if (!user) {
+      // Même coût qu'un vrai essai : le temps de réponse ne révèle pas si le pseudo existe.
+      await this.hashPassword(password, DUMMY_SALT);
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
 
-    const user = this.accounts.get(id);
-    if (!user) {
-      throw new Error('Compte introuvable.');
-    }
-
-    const hash = this.hashPassword(password, user.salt);
-    if (hash !== user.passwordHash) {
+    if (!(await this.verifyPassword(user, password))) {
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
 

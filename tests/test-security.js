@@ -46,7 +46,7 @@ async function runSecurityAudit() {
   console.log('\n2. Vérification de l\'absence de collecte de données personnelles (RGPD / Privacy-by-Design)...');
 
   const testUser = 'SafeUser_' + Math.floor(Math.random() * 10000);
-  const regResult = accountManager.register(testUser, 'safePass123', '🦊');
+  const regResult = await accountManager.register(testUser, 'safePass123', '🦊');
 
   const rawUser = accountManager.accounts.get(regResult.user.id);
 
@@ -76,8 +76,11 @@ async function runSecurityAudit() {
   console.log('   ✅ Aucun traceur tiers, cookie publicitaire ou script analytique présent.');
   passedChecks++;
 
-  console.log('\n3. Vérification du hashage des mots de passe (PBKDF2 + Salt)...');
+  console.log('\n3. Vérification du hashage des mots de passe (scrypt + Salt)...');
 
+  if (rawUser.passwordAlgo !== 'scrypt') {
+    throw new Error('Les nouveaux comptes doivent être hashés avec scrypt.');
+  }
   if (!rawUser.passwordHash || rawUser.passwordHash === 'safePass123') {
     throw new Error('Le mot de passe ne doit JAMAIS être stocké en clair !');
   }
@@ -91,7 +94,7 @@ async function runSecurityAudit() {
     throw new Error('sanitizeUser fuite des données sensibles (hash, salt ou tokens) !');
   }
 
-  console.log('   ✅ Mots de passe salés (128-bit) et hashés avec PBKDF2 (SHA-512).');
+  console.log('   ✅ Mots de passe salés (128-bit) et hashés avec scrypt.');
   console.log('   ✅ Aucun secret (hash, salt, tokens de session) n\'est exposé aux clients.');
   passedChecks++;
 
@@ -109,7 +112,7 @@ async function runSecurityAudit() {
   for (const badNick of maliciousUsernames) {
     let failed = false;
     try {
-      accountManager.register(badNick, 'passwordValid123', '🦊');
+      await accountManager.register(badNick, 'passwordValid123', '🦊');
     } catch (e) {
       failed = true;
     }
@@ -120,7 +123,7 @@ async function runSecurityAudit() {
 
   try {
     const hugePassword = 'A'.repeat(500);
-    accountManager.register('UserNormal', hugePassword, '🦊');
+    await accountManager.register('UserNormal', hugePassword, '🦊');
     throw new Error('Les mots de passe géants (> 128 caractères) devraient être rejetés.');
   } catch (e) {
     if (!e.message.includes('128 caractères')) {

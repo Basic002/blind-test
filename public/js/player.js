@@ -1069,8 +1069,12 @@ async function handleAuthSubmit() {
     return;
   }
 
-  if (!password || password.length < 4) {
-    const msg = 'Le mot de passe doit faire au moins 4 caractères.';
+  // 6 caractères minimum pour un nouveau compte ; les anciens comptes (4-5 caractères) peuvent toujours se connecter.
+  const minPasswordLength = authFormMode === 'register' ? 6 : 1;
+  if (!password || password.length < minPasswordLength) {
+    const msg = authFormMode === 'register'
+      ? 'Le mot de passe doit faire au moins 6 caractères.'
+      : 'Entre ton mot de passe.';
     if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else { showToast('bolt', 'Attention', msg); }
     return;
   }

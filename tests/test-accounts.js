@@ -11,39 +11,55 @@ async function runAccountTests() {
   const testUserNick = 'Player_' + Math.floor(Math.random() * 10000);
   const testPass = 'secret123';
 
-  const regResult = accountManager.register(testUserNick, testPass, '⚡');
+  // Vérifie qu'une promesse échoue vraiment (un simple try/catch laisserait passer un succès).
+  async function expectRejection(promise, description) {
+    let rejected = false;
+    try {
+      await promise;
+    } catch (e) {
+      rejected = true;
+    }
+    if (!rejected) throw new Error(description);
+  }
+
+  const regResult = await accountManager.register(testUserNick, testPass, '⚡');
   console.log(`   ✅ Compte créé avec succès : [${regResult.user.id}] ${regResult.user.username}`);
   if (regResult.user.progression.level !== 1) {
     throw new Error('Le niveau initial devrait être 1');
   }
 
-  try {
-    accountManager.register(testUserNick, 'autrePass');
-    throw new Error('La création d\'un compte avec un pseudo en double aurait dû échouer');
-  } catch (e) {
-    console.log('   ✅ Détection correcte des doublons de pseudo.');
-  }
+  await expectRejection(accountManager.register(testUserNick, 'autrePass'), 'La création d\'un compte avec un pseudo en double aurait dû échouer');
+  console.log('   ✅ Détection correcte des doublons de pseudo.');
 
-  try {
-    accountManager.register('PseudoTropLongPlus17Chars', 'pass123');
-    throw new Error('Un pseudo de plus de 16 caractères aurait dû être rejeté');
-  } catch (e) {
-    console.log('   ✅ Rejet correct d\'un pseudo de plus de 16 caractères.');
-  }
+  await expectRejection(accountManager.register('PseudoTropLongPlus17Chars', 'pass123'), 'Un pseudo de plus de 16 caractères aurait dû être rejeté');
+  console.log('   ✅ Rejet correct d\'un pseudo de plus de 16 caractères.');
+
+  await expectRejection(accountManager.register('MdpCourt' + Math.floor(Math.random() * 1000), '12345'), 'Un mot de passe de moins de 6 caractères aurait dû être rejeté');
+  console.log('   ✅ Rejet correct d\'un mot de passe trop court.');
 
   const valid16User = ('User16_' + Math.floor(100000000 + Math.random() * 900000000)).substring(0, 16);
-  const valid16Result = accountManager.register(valid16User, 'pass123', '🦊');
+  const valid16Result = await accountManager.register(valid16User, 'pass123', '🦊');
   console.log(`   ✅ Acceptation d\'un pseudo de 16 caractères : "${valid16Result.user.username}" (longueur : ${valid16Result.user.username.length})`);
 
-  try {
-    accountManager.login(testUserNick, 'mauvaisMdp');
-    throw new Error('Le login avec mauvais mot de passe aurait dû échouer');
-  } catch (e) {
-    console.log('   ✅ Rejet correct d\'un mot de passe erroné.');
-  }
+  await expectRejection(accountManager.login(testUserNick, 'mauvaisMdp'), 'Le login avec mauvais mot de passe aurait dû échouer');
+  console.log('   ✅ Rejet correct d\'un mot de passe erroné.');
 
-  const loginResult = accountManager.login(testUserNick, testPass);
+  const loginResult = await accountManager.login(testUserNick, testPass);
   console.log(`   ✅ Connexion réussie, token généré : ${loginResult.token.substring(0, 10)}...`);
+
+  // Un compte créé avant scrypt (hash PBKDF2, sans passwordAlgo) doit toujours se connecter, puis être migré.
+  const legacyNick = 'Ancien_' + Math.floor(Math.random() * 10000);
+  const legacy = await accountManager.register(legacyNick, 'vieuxMdp1', 'fox');
+  const legacyRaw = accountManager.accounts.get(legacy.user.id);
+  legacyRaw.salt = 'a'.repeat(32);
+  legacyRaw.passwordHash = require('crypto').pbkdf2Sync('vieuxMdp1', legacyRaw.salt, 10000, 64, 'sha512').toString('hex');
+  delete legacyRaw.passwordAlgo;
+  await accountManager.login(legacyNick, 'vieuxMdp1');
+  if (legacyRaw.passwordAlgo !== 'scrypt') {
+    throw new Error('Le mot de passe d\'un ancien compte aurait dû être migré vers scrypt');
+  }
+  await accountManager.login(legacyNick, 'vieuxMdp1');
+  console.log('   ✅ Ancien compte PBKDF2 connecté puis migré vers scrypt.');
 
   console.log('\n2. Test de gain d\'XP et déblocage de succès en manche...');
   const roundProg1 = accountManager.recordRoundAnswer(regResult.user.id, {
