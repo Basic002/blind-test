@@ -286,15 +286,14 @@ io.on('connection', (socket) => {
     } catch (err) {}
   });
 
-  socket.on('update_account_avatar', ({ userId, avatar, token }) => {
+  socket.on('update_account_avatar', (payload) => {
     try {
-      let targetUserId = userId;
-      if (!targetUserId && token) {
-        const u = accountManager.getUserByToken(token);
-        if (u) targetUserId = u.id;
-      }
-      if (!targetUserId || !avatar) return;
-      const updatedUser = accountManager.updateAvatar(targetUserId, avatar);
+      const { avatar, token } = payload || {};
+      if (!avatar) return;
+      // L'identité vient uniquement du token : un userId envoyé par le client n'est jamais pris en compte.
+      const u = accountManager.getUserByToken(token);
+      if (!u) return;
+      const updatedUser = accountManager.updateAvatar(u.id, avatar);
       if (updatedUser) {
         socket.emit('account_avatar_updated', { user: updatedUser });
       }
@@ -366,7 +365,7 @@ io.on('connection', (socket) => {
   socket.on('start_game', async () => {
     try {
       const room = roomManager.getRoomBySocket(socket.id);
-      if (room && room.hostSocketId === socket.id) {
+      if (room && room.hostSocketId === socket.id && room.status === 'lobby') {
         socket.emit('game_loading', { message: 'Chargement des extraits musicaux...' });
         await roomManager.startGame(room.code);
       }

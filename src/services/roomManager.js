@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { getTracksForTheme } = require('./deezerService');
+const { THEMES } = require('../config/themes');
 const accountManager = require('./accountManager');
 
 const TEAM_CONFIG = {
@@ -382,7 +383,7 @@ class RoomManager {
 
       roundData = {
         roundIndex: room.currentRoundIndex + 1,
-        totalRounds: room.settings.totalRounds,
+        totalRounds: room.gameTotalRounds || room.settings.totalRounds,
         gameMode: room.settings.gameMode,
         lives: foundPlayer.lives !== undefined ? foundPlayer.lives : (room.settings.survivalLives || 3),
         isEliminated: Boolean(foundPlayer.isEliminated),
@@ -434,6 +435,9 @@ class RoomManager {
     if (room.players.has(socketId)) {
       const player = room.players.get(socketId);
       player.connected = false;
+      if (room.status === 'playing') {
+        this.checkAllPlayersAnswered(room);
+      }
       const graceMs = room.status === 'lobby' ? 15000 : 180000;
 
       if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
@@ -497,10 +501,10 @@ class RoomManager {
         score: totalScore,
         playerCount: members.length,
         answeredCount,
+        // Sans avatar : ces scores partent à chaque réponse, les photos les rendraient très lourds.
         players: members.map(m => ({
           id: m.id,
           nickname: m.nickname,
-          avatar: m.avatar,
           score: m.score,
           streak: m.streak,
           hasAnswered: m.hasAnswered
@@ -635,11 +639,21 @@ class RoomManager {
       }
     }
 
-    if (settings.totalRounds) room.settings.totalRounds = Math.min(30, Math.max(1, Number(settings.totalRounds)));
-    if (settings.roundDuration) room.settings.roundDuration = Math.min(45, Math.max(5, Number(settings.roundDuration)));
-    if (settings.revealDuration) room.settings.revealDuration = Math.min(15, Math.max(1, Number(settings.revealDuration)));
-    if (settings.themeId) room.themeId = settings.themeId;
-    if (settings.customPlaylistId !== undefined) room.customPlaylistId = settings.customPlaylistId;
+    const clampInt = (value, min, max, fallback) => {
+      const n = Math.round(Number(value));
+      return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+    };
+    if (settings.totalRounds !== undefined) room.settings.totalRounds = clampInt(settings.totalRounds, 1, 30, room.settings.totalRounds);
+    if (settings.roundDuration !== undefined) room.settings.roundDuration = clampInt(settings.roundDuration, 5, 45, room.settings.roundDuration);
+    if (settings.revealDuration !== undefined) room.settings.revealDuration = clampInt(settings.revealDuration, 1, 15, room.settings.revealDuration);
+    if (typeof settings.themeId === 'string' && THEMES.some(t => t.id === settings.themeId)) {
+      room.themeId = settings.themeId;
+    }
+    if (settings.customPlaylistId !== undefined) {
+      room.customPlaylistId = typeof settings.customPlaylistId === 'string'
+        ? settings.customPlaylistId.trim().substring(0, 200)
+        : null;
+    }
 
     this.io.to(room.code).emit('settings_updated', {
       settings: room.settings,
@@ -655,13 +669,26 @@ class RoomManager {
   async startGame(roomCode) {
     const room = this.getRoom(roomCode);
     if (!room) throw new Error('Salon introuvable');
+    // Double-clic ou relance en pleine partie : on ignore sans erreur pour ne pas perturber l'écran hôte.
+    if (room.status !== 'lobby') return;
     if (room.players.size === 0) throw new Error('Il faut au moins 1 joueur pour lancer !');
 
-    const tracks = await getTracksForTheme(room.themeId, room.customPlaylistId);
+    // Verrou pendant le chargement des morceaux : empêche un double lancement.
+    room.status = 'loading';
+    let tracks;
+    try {
+      tracks = await getTracksForTheme(room.themeId, room.customPlaylistId);
+    } catch (err) {
+      if (this.rooms.has(room.code) && room.status === 'loading') room.status = 'lobby';
+      throw err;
+    }
+    // L'hôte a pu quitter ou annuler pendant le chargement.
+    if (!this.rooms.has(room.code) || room.status !== 'loading') return;
     room.tracksPool = tracks;
 
+    // Nombre de manches effectif pour cette partie, sans écraser le réglage de l'hôte.
     const totalRounds = Math.min(room.settings.totalRounds, tracks.length);
-    room.settings.totalRounds = totalRounds;
+    room.gameTotalRounds = totalRounds;
 
     if (!room.playedTrackIds || room.lastThemeId !== room.themeId) {
       room.playedTrackIds = new Set();
@@ -915,7 +942,7 @@ class RoomManager {
 
     this.io.to(room.hostSocketId).emit('round_start_host', {
       roundIndex: room.currentRoundIndex + 1,
-      totalRounds: room.settings.totalRounds,
+      totalRounds: room.gameTotalRounds,
       gameMode: room.settings.gameMode,
       teamScores: this.getTeamScores(room),
       survivorsCount: Array.from(room.players.values()).filter(p => !p.isEliminated).length,
@@ -945,7 +972,7 @@ class RoomManager {
     for (const [socketId, player] of room.players) {
       this.io.to(socketId).emit('round_start_player', {
         roundIndex: room.currentRoundIndex + 1,
-        totalRounds: room.settings.totalRounds,
+        totalRounds: room.gameTotalRounds,
         gameMode: room.settings.gameMode,
         lives: player.lives !== undefined ? player.lives : (room.settings.survivalLives || 3),
         isEliminated: Boolean(player.isEliminated),
@@ -1028,23 +1055,26 @@ class RoomManager {
       };
     }
 
-    player.gameStats.totalAnswerTimeMs += responseTimeMs;
-    if (responseTimeMs > (round.duration - 4) * 1000) {
-      player.gameStats.lateAnswersCount += 1;
-    }
-
-    if (isCorrect) {
-      player.gameStats.correctCount += 1;
-      player.gameStats.correctTimes.push(responseTimeMs);
-      if (responseTimeMs < player.gameStats.fastestAnswerMs) {
-        player.gameStats.fastestAnswerMs = responseTimeMs;
+    // Les éliminés (spectateurs) ne comptent pas dans les stats ni les récompenses.
+    if (!isSpectator) {
+      player.gameStats.totalAnswerTimeMs += responseTimeMs;
+      if (responseTimeMs > (round.duration - 4) * 1000) {
+        player.gameStats.lateAnswersCount += 1;
       }
-    } else {
-      player.gameStats.wrongCount += 1;
-    }
 
-    if (player.streak > player.gameStats.bestStreak) {
-      player.gameStats.bestStreak = player.streak;
+      if (isCorrect) {
+        player.gameStats.correctCount += 1;
+        player.gameStats.correctTimes.push(responseTimeMs);
+        if (responseTimeMs < player.gameStats.fastestAnswerMs) {
+          player.gameStats.fastestAnswerMs = responseTimeMs;
+        }
+      } else {
+        player.gameStats.wrongCount += 1;
+      }
+
+      if (player.streak > player.gameStats.bestStreak) {
+        player.gameStats.bestStreak = player.streak;
+      }
     }
 
     player.hasAnswered = true;
@@ -1080,23 +1110,18 @@ class RoomManager {
       isSpectator
     });
 
-    const activePlayers = isSurvival
-      ? Array.from(room.players.values()).filter(p => !p.isEliminated)
-      : Array.from(room.players.values());
+    const activePlayers = this.getActivePlayers(room);
 
-    const allAnswered = activePlayers.length > 0 && activePlayers.every(p => p.hasAnswered);
-
+    // Pas de liste complète des joueurs ici : elle contient les avatars (jusqu'à 150 Ko chacun)
+    // et l'hôte n'en a pas besoin à chaque réponse.
     this.io.to(room.hostSocketId).emit('player_answered', {
       playerId: socketId,
       answeredCount: round.answers.size,
       totalPlayers: room.players.size,
       activePlayersCount: activePlayers.length,
-      allAnswered,
-      players: this.getPlayersList(room),
+      allAnswered: this.haveAllPlayersAnswered(room),
       teamScores: this.getTeamScores(room)
     });
-
-    this.checkAllPlayersAnswered(room);
   }
 
   skipRound(roomCode, socketId) {
@@ -1105,8 +1130,24 @@ class RoomManager {
     this.endRound(room);
   }
 
+  // Joueurs attendus pour la manche : connectés, et non éliminés en mode survie.
+  getActivePlayers(room) {
+    const isSurvival = room.settings.gameMode === 'survival';
+    return Array.from(room.players.values())
+      .filter(p => p.connected !== false && !(isSurvival && p.isEliminated));
+  }
+
+  haveAllPlayersAnswered(room) {
+    const active = this.getActivePlayers(room);
+    return active.length > 0 && active.every(p => p.hasAnswered);
+  }
+
+  // Appelé quand un joueur part : il ne doit plus bloquer l'affichage du bouton « passer ».
   checkAllPlayersAnswered(room) {
     if (!room.currentRound || room.status !== 'playing') return;
+    if (this.haveAllPlayersAnswered(room)) {
+      this.io.to(room.hostSocketId).emit('all_players_answered');
+    }
   }
 
   endRound(room) {
@@ -1207,7 +1248,7 @@ class RoomManager {
 
     room.roundTimer = setTimeout(() => {
       room.currentRoundIndex += 1;
-      if (isBattleRoyaleOver || room.currentRoundIndex >= room.settings.totalRounds) {
+      if (isBattleRoyaleOver || room.currentRoundIndex >= room.gameTotalRounds) {
         this.endGame(room);
       } else {
         this.startRound(room);
@@ -1304,7 +1345,7 @@ class RoomManager {
           score: player.score,
           rank,
           totalPlayers: room.players.size,
-          roundsTotal: room.settings.totalRounds,
+          roundsTotal: room.gameTotalRounds,
           correctCount: player.correctAnswersCount || 0,
           themeId: room.themeId
         });

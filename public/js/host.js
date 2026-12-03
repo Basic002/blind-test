@@ -1788,10 +1788,18 @@ socket.on('player_answered', (data) => {
   }
 
   if (data.allAnswered) {
-    const skipBtn = document.getElementById('skip-round-btn');
-    if (skipBtn) skipBtn.style.display = 'inline-flex';
+    showSkipRoundButton();
   }
 });
+
+socket.on('all_players_answered', () => {
+  showSkipRoundButton();
+});
+
+function showSkipRoundButton() {
+  const skipBtn = document.getElementById('skip-round-btn');
+  if (skipBtn) skipBtn.style.display = 'inline-flex';
+}
 
 function updateAnsweredCount(answered, total) {
   const textEl = document.getElementById('answers-counter-text');
