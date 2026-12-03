@@ -15,10 +15,10 @@ let isPlayerEliminated = false;
 let currentTeamScores = [];
 
 const TEAM_META = {
-  red: { id: 'red', name: 'Rouge', color: '#ef4444', border: '#b91c1c' },
-  blue: { id: 'blue', name: 'Bleue', color: '#3b82f6', border: '#1d4ed8' },
-  green: { id: 'green', name: 'Verte', color: '#10b981', border: '#047857' },
-  yellow: { id: 'yellow', name: 'Jaune', color: '#f59e0b', border: '#b45309' }
+  red: { id: 'red', name: 'Rouge', color: '#ef4444', border: '#b91c1c', icon: 'flame' },
+  blue: { id: 'blue', name: 'Bleue', color: '#3b82f6', border: '#1d4ed8', icon: 'bolt' },
+  green: { id: 'green', name: 'Verte', color: '#10b981', border: '#047857', icon: 'sprout' },
+  yellow: { id: 'yellow', name: 'Jaune', color: '#f59e0b', border: '#b45309', icon: 'star' }
 };
 
 function renderHeartIcons(lives, maxLives) {
@@ -47,7 +47,7 @@ function updateHeaderModeBadge() {
   } else if (currentGameMode === 'teams') {
     badge.style.display = 'inline-flex';
     const team = TEAM_META[currentTeamId] || TEAM_META.red;
-    badge.innerHTML = `<span style="padding: 0.2rem 0.55rem; border-radius: 9999px; background: ${team.color}22; border: 1.5px solid ${team.color}; color: ${team.color}; font-size: 0.74rem; font-weight: 800; display: inline-flex; align-items: center; gap: 0.25rem;">${renderIcon('users', { size: 12 })} ${escapeHtml(team.name)}</span>`;
+    badge.innerHTML = `<span style="padding: 0.2rem 0.55rem; border-radius: 9999px; background: ${team.color}22; border: 1.5px solid ${team.color}; color: ${team.color}; font-size: 0.74rem; font-weight: 800; display: inline-flex; align-items: center; gap: 0.25rem;">${renderIcon(team.icon, { size: 12 })} ${escapeHtml(team.name)}</span>`;
   } else {
     badge.style.display = 'none';
     badge.innerHTML = '';
@@ -62,8 +62,8 @@ function renderLobbyTeamButtons() {
   container.innerHTML = activeIds.map(tid => {
     const meta = TEAM_META[tid];
     const isSelected = currentTeamId === tid;
-    return `<button type="button" class="player-team-btn ${isSelected ? 'selected' : ''}" data-team-id="${tid}" style="padding: 0.65rem 1.1rem; border-radius: 12px; font-weight: 800; font-size: 0.92rem; border: 2px solid ${meta.border}; background: ${isSelected ? meta.color : meta.color + '22'}; color: #ffffff; cursor: pointer; display: inline-flex; align-items: center; gap: 0.45rem; transition: transform 0.15s ease, background 0.15s ease;">
-      <span style="display: inline-flex; align-items: center;">${renderIcon('users', { size: 16 })}</span>
+    return `<button type="button" class="player-team-btn ${isSelected ? 'selected' : ''}" data-team-id="${tid}" aria-pressed="${isSelected}" style="padding: 0.65rem 1.1rem; border-radius: 12px; font-weight: 800; font-size: 0.92rem; border: 2px solid ${meta.border}; background: ${isSelected ? meta.color : meta.color + '22'}; color: #ffffff; cursor: pointer; display: inline-flex; align-items: center; gap: 0.45rem; transition: transform 0.15s ease, background 0.15s ease;">
+      <span style="display: inline-flex; align-items: center;" aria-hidden="true">${renderIcon(meta.icon, { size: 16 })}</span>
       <span>${escapeHtml(meta.name)}</span>
     </button>`;
   }).join('');
@@ -1685,7 +1685,7 @@ function handleRoundStartPlayer(data) {
       teamPill.style.alignItems = 'center';
       teamPill.style.gap = '0.35rem';
       teamPill.style.color = team.color;
-      teamPill.innerHTML = `${renderIcon('users', { size: 14 })} Équipe ${escapeHtml(team.name)}`;
+      teamPill.innerHTML = `${renderIcon(team.icon, { size: 14 })} Équipe ${escapeHtml(team.name)}`;
       survHearts.style.display = 'none';
       if (spectatorBanner) spectatorBanner.style.display = 'none';
     } else if (currentGameMode === 'survival') {
@@ -1930,7 +1930,7 @@ socket.on('round_ended_player', (data) => {
       const myTeam = (currentTeamScores || []).find(t => t.id === currentTeamId);
       const team = TEAM_META[currentTeamId] || TEAM_META.red;
       const teamTotal = myTeam ? myTeam.score.toLocaleString('fr-FR') : '0';
-      teamBanner.innerHTML = `<span style="color: ${team.color}; display: inline-flex; align-items: center; gap: 0.35rem;">${renderIcon('users', { size: 16 })} Équipe ${escapeHtml(team.name)} : <strong>${teamTotal} pts au total</strong></span>`;
+      teamBanner.innerHTML = `<span style="color: ${team.color}; display: inline-flex; align-items: center; gap: 0.35rem;">${renderIcon(team.icon, { size: 16 })} Équipe ${escapeHtml(team.name)} : <strong>${teamTotal} pts au total</strong></span>`;
     } else {
       teamBanner.style.display = 'none';
     }

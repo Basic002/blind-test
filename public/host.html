@@ -11,6 +11,7 @@
   <script src="/js/score-chart.js"></script>
   <script src="/js/recap.js"></script>
   <script src="/js/leaderboard.js"></script>
+  <script src="/js/a11y.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
 </head>
 <body>
@@ -262,13 +263,13 @@
         <h2 id="round-question-heading" style="font-size: clamp(2.2rem, 3.5vw, 3.2rem); font-weight: 800; margin-bottom: 0.35rem;">Écoutez l'extrait...</h2>
         <p id="round-question-subtext" style="color: var(--text-secondary); font-size: 1.2rem; font-weight: 500;">Devinez la bonne réponse sur votre manette !</p>
 
-        <div class="timer-container">
+        <div class="timer-container" aria-hidden="true">
           <div id="timer-bar" class="timer-bar"></div>
         </div>
-        <div id="timer-seconds" class="timer-seconds-number">25</div>
+        <div id="timer-seconds" class="timer-seconds-number" role="timer" aria-label="Secondes restantes">25</div>
 
-        <div id="answers-counter" class="answers-counter-pill">
-          <span id="answers-counter-icon"></span> <span id="answers-counter-text">0 / 0 ont répondu</span>
+        <div id="answers-counter" class="answers-counter-pill" role="status" aria-live="polite">
+          <span id="answers-counter-icon" aria-hidden="true"></span> <span id="answers-counter-text">0 / 0 ont répondu</span>
         </div>
 
         <button id="skip-round-btn" class="btn btn-primary" style="display: none; margin: 1.15rem auto 0; padding: 0.8rem 1.75rem; font-size: 1.05rem; border-radius: 16px; background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%); border-color: #60a5fa; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.45); cursor: pointer; align-items: center; justify-content: center; gap: 0.5rem;">
@@ -391,13 +392,13 @@
   </footer>
 
   <div id="modal-legal" class="modal-overlay" style="display: none;">
-    <div class="modal-card legal-modal-card game-panel">
+    <div class="modal-card legal-modal-card game-panel" role="dialog" aria-modal="true" aria-labelledby="modal-legal-title">
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 0.6rem;">
           <span id="legal-modal-title-icon" style="display: inline-flex;"></span>
-          <h2 style="font-size: 1.35rem; font-weight: 800;">Mentions Légales & Crédits</h2>
+          <h2 id="modal-legal-title" style="font-size: 1.35rem; font-weight: 800;">Mentions Légales & Crédits</h2>
         </div>
-        <button id="btn-close-legal" class="modal-close-btn" type="button" title="Fermer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <button id="btn-close-legal" class="modal-close-btn" type="button" title="Fermer" aria-label="Fermer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
 
       <div class="modal-content" style="max-height: 70vh; overflow-y: auto; text-align: left; padding: 0.5rem 0.25rem;">
@@ -464,13 +465,13 @@
   </div>
 
   <div id="modal-host-profile" class="modal-overlay" style="display: none;">
-    <div class="modal-card host-profile-modal-card game-panel">
+    <div class="modal-card host-profile-modal-card game-panel" role="dialog" aria-modal="true" aria-labelledby="modal-host-profile-title">
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 0.65rem;">
           <span id="host-profile-header-icon" style="display: inline-flex;"></span>
-          <h2 style="font-size: 1.35rem; font-weight: 800; margin: 0;">Fiche Joueur</h2>
+          <h2 id="modal-host-profile-title" style="font-size: 1.35rem; font-weight: 800; margin: 0;">Fiche Joueur</h2>
         </div>
-        <button id="btn-close-host-profile" class="modal-close-btn" type="button" title="Fermer">
+        <button id="btn-close-host-profile" class="modal-close-btn" type="button" title="Fermer" aria-label="Fermer">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
@@ -549,13 +550,13 @@
   </div>
 
   <div id="modal-host-dialog" class="modal-overlay" style="display: none;">
-    <div class="modal-card game-panel" style="max-width: 440px; width: 92%;">
+    <div class="modal-card game-panel" role="dialog" aria-modal="true" aria-labelledby="host-dialog-title" style="max-width: 440px; width: 92%;">
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 0.6rem;">
           <span id="host-dialog-icon" style="display: inline-flex;"></span>
           <h2 id="host-dialog-title" style="font-size: 1.25rem; font-weight: 800; margin: 0;">Confirmation</h2>
         </div>
-        <button id="btn-close-host-dialog" class="modal-close-btn" type="button" title="Fermer">
+        <button id="btn-close-host-dialog" class="modal-close-btn" type="button" title="Fermer" aria-label="Fermer">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>

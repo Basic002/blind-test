@@ -1639,18 +1639,12 @@ function updateLobbyPlayers(players, teamScores) {
     startBtn.disabled = true;
     startBtn.textContent = 'Lancer la Partie';
   } else {
-    const teamColorMap = {
-      red: { color: '#ef4444', name: 'Rouge' },
-      blue: { color: '#3b82f6', name: 'Bleue' },
-      green: { color: '#10b981', name: 'Verte' },
-      yellow: { color: '#f59e0b', name: 'Jaune' }
-    };
+    const teamColorMap = HOST_TEAMS;
 
     grid.innerHTML = players.map(p => {
       let teamBadgeHtml = '';
       if (selectedGameMode === 'teams' && p.teamId && teamColorMap[p.teamId]) {
-        const t = teamColorMap[p.teamId];
-        teamBadgeHtml = `<span class="player-team-pill" style="background: ${t.color}22; border: 1.5px solid ${t.color}; color: ${t.color}; font-size: 0.7rem; font-weight: 800; padding: 2px 7px; border-radius: 9999px;">${t.name}</span>`;
+        teamBadgeHtml = renderTeamTag(p.teamId, { size: 11 });
       }
 
       let survivalBadgeHtml = '';
@@ -1815,14 +1809,27 @@ socket.on('round_start_host', (data) => {
   startRoundTimer(data.duration);
 });
 
+// Équipes : chaque équipe a une couleur ET une icône + un nom, pour rester
+// identifiable par les personnes daltoniennes.
+const HOST_TEAMS = {
+  red: { color: '#ef4444', name: 'Rouge', icon: 'flame' },
+  blue: { color: '#3b82f6', name: 'Bleue', icon: 'bolt' },
+  green: { color: '#10b981', name: 'Verte', icon: 'sprout' },
+  yellow: { color: '#f59e0b', name: 'Jaune', icon: 'star' }
+};
+
+function renderTeamTag(teamId, { size = 12, showName = true } = {}) {
+  const t = HOST_TEAMS[teamId];
+  if (!t) return '';
+  return `<span class="team-tag" style="color: ${t.color}; border-color: ${t.color};" title="Équipe ${t.name}">`
+    + `<span aria-hidden="true" style="display: inline-flex;">${renderIcon(t.icon, { size })}</span>`
+    + (showName ? `<span>${t.name}</span>` : `<span class="visually-hidden">Équipe ${t.name}</span>`)
+    + '</span>';
+}
+
 function renderRoundPlayersList(players) {
   const container = document.getElementById('round-players-list');
-  const teamColorMap = {
-    red: '#ef4444',
-    blue: '#3b82f6',
-    green: '#10b981',
-    yellow: '#f59e0b'
-  };
+  const teamColorMap = Object.fromEntries(Object.entries(HOST_TEAMS).map(([id, t]) => [id, t.color]));
 
   container.innerHTML = players.map(p => {
     let extraBadge = '';
@@ -1837,7 +1844,7 @@ function renderRoundPlayersList(players) {
     } else if (selectedGameMode === 'teams' && p.teamId && teamColorMap[p.teamId]) {
       const tc = teamColorMap[p.teamId];
       extraBorder = `border-color: ${tc}aa; box-shadow: 0 0 10px ${tc}33;`;
-      extraBadge = `<span style="width: 8px; height: 8px; border-radius: 50%; background: ${tc}; display: inline-block;"></span>`;
+      extraBadge = renderTeamTag(p.teamId, { size: 11, showName: false });
     }
 
     const elimOpacity = p.isEliminated ? 'opacity: 0.35; filter: grayscale(1);' : 'opacity: 0.55;';
@@ -1870,7 +1877,8 @@ function renderTeamScoreBar(teamScores) {
   bar.style.display = 'flex';
   bar.innerHTML = teamScores.map(t => `
     <div class="team-score-card" style="border: 2px solid ${t.color}; box-shadow: 0 0 16px ${t.color}33;">
-      <span class="team-dot" style="background: ${t.color};"></span>
+      <span class="team-dot" style="background: ${t.color};" aria-hidden="true"></span>
+      ${t.icon ? `<span aria-hidden="true" style="display: inline-flex; color: ${t.color};">${renderIcon(t.icon, { size: 16 })}</span>` : ''}
       <span class="team-name" style="color: ${t.color};">${escapeHtml(t.name)}</span>
       <span class="team-pts">${t.score.toLocaleString('fr-FR')} <small>pts</small></span>
     </div>
@@ -2102,12 +2110,7 @@ function takePreloadedAudio(url) {
 
 function renderLeaderboard(leaderboard) {
   const container = document.getElementById('reveal-leaderboard');
-  const teamColorMap = {
-    red: '#ef4444',
-    blue: '#3b82f6',
-    green: '#10b981',
-    yellow: '#f59e0b'
-  };
+  const teamColorMap = HOST_TEAMS;
 
   container.innerHTML = leaderboard.slice(0, 6).map((player, index) => {
     const rankClass = index === 0 ? 'rank-1' : index === 1 ? 'rank-2' : index === 2 ? 'rank-3' : '';
@@ -2125,8 +2128,7 @@ function renderLeaderboard(leaderboard) {
         ? `<span style="font-size: 0.75rem; font-weight: 800; color: #ef4444; display: inline-flex; align-items: center; gap: 3px;">${renderIcon('skull', { size: 14 })} ÉLIMINÉ</span>`
         : `<span style="font-size: 0.78rem; font-weight: 800; color: #ef4444; display: inline-flex; align-items: center; gap: 3px;">${renderIcon('heart', { size: 14 })} ${player.lives || 1}</span>`;
     } else if (selectedGameMode === 'teams' && player.teamId && teamColorMap[player.teamId]) {
-      const tc = teamColorMap[player.teamId];
-      extraBadgeHtml = `<span style="width: 10px; height: 10px; border-radius: 50%; background: ${tc}; display: inline-block;"></span>`;
+      extraBadgeHtml = renderTeamTag(player.teamId, { size: 12 });
     }
 
     return `
@@ -2341,7 +2343,9 @@ socket.on('back_to_lobby', (data) => {
 });
 
 function launchConfetti() {
-  if (typeof confetti !== 'undefined') {
+  // Pas de confettis si le système demande de réduire les animations.
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (typeof confetti !== 'undefined' && !reduceMotion) {
     const duration = 5 * 1000;
     const animationEnd = Date.now() + duration;
 
