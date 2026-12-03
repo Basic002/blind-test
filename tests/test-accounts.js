@@ -132,7 +132,7 @@ async function runAccountTests() {
   console.log('   ✅ Système de progression infinie validé (Niveaux 15, 16, 50+ sans plafond)');
 
   console.log('\n4. Test multijoueur Socket.IO avec joueur authentifié...');
-  const TEST_PORT = 3987;
+  const TEST_PORT = Number(process.env.PORT) || 3987;
   process.env.PORT = String(TEST_PORT);
   require('../src/server.js');
   await new Promise(r => setTimeout(r, 800));

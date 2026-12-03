@@ -158,7 +158,7 @@ async function runSecurityAudit() {
 
   console.log('\n6. Test des en-têtes HTTP et de la protection DoS mémoire (limite payload 10kb)...');
 
-  const TEST_SEC_PORT = 3989;
+  const TEST_SEC_PORT = Number(process.env.PORT) || 3989;
   process.env.PORT = String(TEST_SEC_PORT);
   require('../src/server.js');
   await new Promise(r => setTimeout(r, 600));
