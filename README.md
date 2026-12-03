@@ -20,6 +20,22 @@ Application web de Blind-Test multijoueur en temps réel avec **Écran Hôte (TV
    - **🖥️ Écran TV / PC (Hôte)** : Rendez-vous sur [http://localhost:3000/host](http://localhost:3000/host)
    - **📱 Smartphones (Joueurs)** : Scannez le **QR Code** affiché sur l'écran TV avec l'appareil photo du téléphone (ou ouvrez l'adresse réseau locale affichée, ex: `http://192.168.1.XX:3000`).
 
+### 🌍 Jouer à distance (hors du Wi-Fi local)
+
+Par défaut, le QR code pointe vers l'adresse IP locale : tout le monde doit être sur le même réseau.
+Pour jouer à distance, hébergez le serveur (ou exposez-le via un tunnel) puis indiquez son adresse publique :
+
+```powershell
+$env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
+```
+
+| Variable | Rôle |
+| :--- | :--- |
+| `PORT` | Port d'écoute (3000 par défaut) |
+| `PUBLIC_URL` | Adresse publique affichée et encodée dans le QR code |
+| `TRUST_PROXY` | `1` si le serveur est derrière un proxy de confiance (reverse proxy, tunnel) : l'IP réelle des joueurs est alors lue dans `X-Forwarded-For` |
+| `MELOVIX_DATA_DIR` | Dossier de stockage des comptes (`data/` par défaut) |
+
 ---
 
 ## 🕹️ Architecture & Fonctionnement

@@ -42,6 +42,23 @@ function getLocalIp() {
 
 const localIp = getLocalIp();
 
+// PUBLIC_URL (ex : https://melovix.mondomaine.fr) permet de jouer à distance, hors du Wi-Fi local :
+// c'est alors cette adresse qui est affichée et encodée dans le QR code.
+function normalizePublicUrl(raw) {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('protocole');
+    return url.origin + url.pathname.replace(/\/+$/, '');
+  } catch (err) {
+    console.warn(`PUBLIC_URL ignorée (adresse invalide) : ${raw}`);
+    return null;
+  }
+}
+
+const PUBLIC_URL = normalizePublicUrl(process.env.PUBLIC_URL);
+const baseUrl = PUBLIC_URL || `http://${localIp}:${PORT}`;
+
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -162,7 +179,7 @@ app.get('/api/server-info', (req, res) => {
   res.json({
     ip: localIp,
     port: PORT,
-    baseUrl: `http://${localIp}:${PORT}`
+    baseUrl
   });
 });
 
@@ -182,7 +199,7 @@ io.on('connection', (socket) => {
       const room = roomManager.createRoom(socket.id);
       socket.join(room.code);
 
-      const joinUrl = `http://${localIp}:${PORT}?room=${room.code}`;
+      const joinUrl = `${baseUrl}/?room=${room.code}`;
       const qrDataUrl = await QRCode.toDataURL(joinUrl, {
         margin: 2,
         width: 280,
@@ -482,6 +499,6 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`[MELOVIX — BLIND TEST MULTIJOUEUR EN TEMPS RÉEL]`);
   console.log(`======================================================`);
   console.log(`  Écran Hôte (TV/PC)    : http://localhost:${PORT}/host`);
-  console.log(`  Manette Joueur (Mobile): http://${localIp}:${PORT}`);
+  console.log(`  Manette Joueur (Mobile): ${baseUrl}`);
   console.log(`======================================================\n`);
 });
