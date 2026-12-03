@@ -60,7 +60,6 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
   - Bouton pour passer à la suite dès que tout le monde a répondu.
   - **Pause / reprise** à tout moment (bouton ou touche P) : chrono et musique figés, réponses bloquées, le temps de pause ne compte pas dans la rapidité.
   - **Exclure un joueur** depuis sa fiche : il ne peut plus revenir dans le salon (ni avec le même pseudo, ni avec le même compte).
-  - **Mode présentateur** : une voix de synthèse annonce les manches, la bonne réponse, le meneur et le vainqueur (synthèse vocale du navigateur, aucun service externe).
 - **Manette Joueur (Smartphone)** :
   - Interface tactile ultra-réactive conçue pour mobile avec **anti-veille écran** automatique (`Wake Lock API`).
   - **Selfies & 10 filtres déformants** en temps réel (Gros Nez, Mégamind, Tourbillon, Chonky Wide, Girafe, Symétrie, Pixel 8-Bit...).
@@ -212,7 +211,6 @@ blind-test/
 │   │   ├── leaderboard.js     # Fenêtre du classement global
 │   │   ├── a11y.js            # Accessibilité clavier des éléments cliquables
 │   │   ├── friends.js         # Fenêtre « Amis & rivaux » (manette)
-│   │   ├── presenter.js       # Mode présentateur (voix de synthèse, écran hôte)
 │   │   ├── hostless.js        # Mode sans écran hôte (manette du chef de salon)
 │   │   ├── cursor.js          # Curseur néon personnalisé avec traînée sur canvas
 │   │   └── wakelock.js        # Anti-veille écran (Screen Wake Lock API)

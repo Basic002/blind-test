@@ -1297,12 +1297,6 @@ class RoomManager {
       isBattleRoyaleOver,
       revealDuration: room.settings.revealDuration,
       gameMode: room.settings.gameMode,
-      roundIndex: room.currentRoundIndex + 1,
-      totalRounds: room.gameTotalRounds,
-      roundStats: (() => {
-        const last = room.roundHistory[room.roundHistory.length - 1];
-        return last ? { correctCount: last.correctCount, answeredCount: last.answeredCount, fastest: last.fastest } : null;
-      })(),
       nextAudioPreview: nextTrack ? `/api/audio-preview/${nextTrack.id}` : null
     });
 
