@@ -383,6 +383,7 @@ io.on('connection', (socket) => {
         settings: room.settings,
         teamScores: roomManager.getTeamScores(room),
         status: room.status,
+        paused: Boolean(room.paused),
         joinedMidGame: Boolean(player.joinedMidGame)
       });
 
@@ -407,6 +408,7 @@ io.on('connection', (socket) => {
         settings: room.settings,
         teamScores: roomManager.getTeamScores(room),
         status: room.status,
+        paused: Boolean(room.paused),
         roundData
       });
     } catch (err) {
@@ -471,6 +473,16 @@ io.on('connection', (socket) => {
     if (room && room.hostSocketId === socket.id) {
       roomManager.skipRound(room.code, socket.id);
     }
+  });
+
+  socket.on('pause_game', () => {
+    const room = roomManager.getRoomBySocket(socket.id);
+    if (room) roomManager.pauseGame(room.code, socket.id);
+  });
+
+  socket.on('resume_game', () => {
+    const room = roomManager.getRoomBySocket(socket.id);
+    if (room) roomManager.resumeGame(room.code, socket.id);
   });
 
   socket.on('send_emote', (payload) => {

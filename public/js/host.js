@@ -1924,17 +1924,18 @@ function updateAnsweredCount(answered, total) {
   }
 }
 
-function startRoundTimer(durationSeconds) {
+// remainingMs : temps restant quand le chrono reprend après une pause (sinon la manche entière).
+function startRoundTimer(durationSeconds, remainingMs = durationSeconds * 1000) {
   if (roundTimerInterval) clearInterval(roundTimerInterval);
 
   const timerBar = document.getElementById('timer-bar');
   const timerSeconds = document.getElementById('timer-seconds');
-  const startTime = Date.now();
   const totalMs = durationSeconds * 1000;
+  const startTime = Date.now() - Math.max(0, totalMs - remainingMs);
   let lastTickSecond = -1;
 
-  timerBar.style.width = '100%';
-  timerSeconds.textContent = durationSeconds;
+  timerBar.style.width = `${Math.min(100, (remainingMs / totalMs) * 100)}%`;
+  timerSeconds.textContent = Math.ceil(remainingMs / 1000);
 
   roundTimerInterval = setInterval(() => {
     const elapsed = Date.now() - startTime;
@@ -1955,6 +1956,89 @@ function startRoundTimer(durationSeconds) {
     }
   }, 50);
 }
+
+// ===== Pause / reprise de la partie =====
+let hostGamePaused = false;
+let hostPauseButton = null;
+let hostPauseOverlay = null;
+
+function ensureHostPauseUI() {
+  if (hostPauseButton) return;
+  hostPauseButton = document.createElement('button');
+  hostPauseButton.type = 'button';
+  hostPauseButton.id = 'host-pause-btn';
+  hostPauseButton.className = 'host-pause-btn';
+  hostPauseButton.setAttribute('aria-label', 'Mettre la partie en pause (touche P)');
+  hostPauseButton.title = 'Pause (touche P)';
+  hostPauseButton.innerHTML = '<span aria-hidden="true">⏸</span> Pause';
+  hostPauseButton.style.display = 'none';
+  hostPauseButton.addEventListener('click', toggleHostPause);
+  document.body.appendChild(hostPauseButton);
+
+  hostPauseOverlay = document.createElement('div');
+  hostPauseOverlay.className = 'game-pause-overlay';
+  hostPauseOverlay.style.display = 'none';
+  hostPauseOverlay.setAttribute('role', 'dialog');
+  hostPauseOverlay.setAttribute('aria-modal', 'true');
+  hostPauseOverlay.setAttribute('aria-labelledby', 'host-pause-title');
+  hostPauseOverlay.innerHTML = `
+    <div class="game-pause-card">
+      <div class="game-pause-icon" aria-hidden="true">⏸</div>
+      <h2 id="host-pause-title">Partie en pause</h2>
+      <p>Le chrono et la musique sont arrêtés. Les manettes attendent la reprise.</p>
+      <button type="button" class="btn btn-primary" data-resume-game>▶ Reprendre la partie</button>
+    </div>
+  `;
+  hostPauseOverlay.querySelector('[data-resume-game]').addEventListener('click', () => socket.emit('resume_game'));
+  document.body.appendChild(hostPauseOverlay);
+}
+
+function toggleHostPause() {
+  socket.emit(hostGamePaused ? 'resume_game' : 'pause_game');
+}
+
+function setHostPauseButtonVisible(visible) {
+  ensureHostPauseUI();
+  hostPauseButton.style.display = visible ? 'inline-flex' : 'none';
+}
+
+function clearHostPauseUI() {
+  hostGamePaused = false;
+  if (hostPauseOverlay) hostPauseOverlay.style.display = 'none';
+}
+
+socket.on('game_paused', () => {
+  ensureHostPauseUI();
+  hostGamePaused = true;
+  if (roundTimerInterval) clearInterval(roundTimerInterval);
+  audioPlayer.pause();
+  hostPauseOverlay.style.display = 'flex';
+  hostPauseOverlay.querySelector('[data-resume-game]').focus();
+});
+
+socket.on('game_resumed', (data) => {
+  clearHostPauseUI();
+  if (data.phase === 'playing' && data.duration) {
+    startRoundTimer(data.duration, data.remainingMs);
+  }
+  if (audioPlayer.src && audioPlayer.src !== SILENT_AUDIO) {
+    audioPlayer.play().catch(() => showAudioPrompt());
+  }
+  if (hostPauseButton) hostPauseButton.focus();
+});
+
+socket.on('round_start_host', () => { clearHostPauseUI(); setHostPauseButtonVisible(true); });
+socket.on('round_ended_host', () => { clearHostPauseUI(); setHostPauseButtonVisible(true); });
+socket.on('game_over_host', () => { clearHostPauseUI(); setHostPauseButtonVisible(false); });
+socket.on('back_to_lobby', () => { clearHostPauseUI(); setHostPauseButtonVisible(false); });
+
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey && !e.altKey
+      && hostPauseButton && hostPauseButton.style.display !== 'none'
+      && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName)) {
+    toggleHostPause();
+  }
+});
 
 socket.on('round_ended_host', (data) => {
   preloadNextAudio(data.nextAudioPreview);

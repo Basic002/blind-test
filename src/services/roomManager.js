@@ -210,6 +210,9 @@ function calculateAwards(room, finalLeaderboard) {
   return awards;
 }
 
+// Marge après la fin du chrono pour laisser arriver les réponses de dernière seconde.
+const ROUND_GRACE_MS = 500;
+
 class RoomManager {
   constructor(io) {
     this.io = io;
@@ -384,7 +387,7 @@ class RoomManager {
     let roundData = null;
     if (room.status === 'playing' && room.currentRound && !foundPlayer.pendingNextRound) {
       const round = room.currentRound;
-      const elapsedSec = (Date.now() - round.startedAt) / 1000;
+      const elapsedSec = ((room.paused ? room.paused.since : Date.now()) - round.startedAt) / 1000;
       const remainingDuration = Math.max(1, Math.ceil(round.duration - elapsedSec));
       const questionLabel = getQuestionLabel(round.category);
 
@@ -754,10 +757,7 @@ class RoomManager {
   }
 
   startRound(room) {
-    if (room.roundTimer) {
-      clearTimeout(room.roundTimer);
-      room.roundTimer = null;
-    }
+    this.clearRoomTimer(room);
 
     const currentTrack = room.gameTracks[room.currentRoundIndex];
     if (!currentTrack) {
@@ -847,14 +847,71 @@ class RoomManager {
       });
     }
 
+    this.scheduleRoomTimer(room, duration * 1000 + ROUND_GRACE_MS, () => this.endRound(room));
+  }
+
+  // Minuteur unique du salon (fin de manche, fin de révélation) : on mémorise son échéance
+  // et son action pour pouvoir le suspendre puis le reprendre (pause de la partie).
+  scheduleRoomTimer(room, delayMs, action) {
+    if (room.roundTimer) clearTimeout(room.roundTimer);
+    room.roundTimerEndsAt = Date.now() + delayMs;
+    room.roundTimerAction = action;
     room.roundTimer = setTimeout(() => {
-      this.endRound(room);
-    }, duration * 1000 + 500);
+      room.roundTimer = null;
+      room.roundTimerAction = null;
+      action();
+    }, delayMs);
+  }
+
+  clearRoomTimer(room) {
+    if (room.roundTimer) clearTimeout(room.roundTimer);
+    room.roundTimer = null;
+    room.roundTimerAction = null;
+    room.paused = null;
+  }
+
+  canControlRoom(room, socketId) {
+    return Boolean(room) && room.hostSocketId === socketId;
+  }
+
+  // Pause : possible pendant une manche ou la révélation. Le temps restant est conservé
+  // et les réponses sont refusées jusqu'à la reprise.
+  pauseGame(roomCode, socketId) {
+    const room = this.getRoom(roomCode);
+    if (!this.canControlRoom(room, socketId) || room.paused) return false;
+    if (room.status !== 'playing' && room.status !== 'round_result') return false;
+    if (!room.roundTimerAction) return false;
+
+    const remainingMs = Math.max(0, room.roundTimerEndsAt - Date.now());
+    clearTimeout(room.roundTimer);
+    room.roundTimer = null;
+    room.paused = { since: Date.now(), remainingMs, action: room.roundTimerAction, phase: room.status };
+    this.io.to(room.code).emit('game_paused', { phase: room.status });
+    return true;
+  }
+
+  resumeGame(roomCode, socketId) {
+    const room = this.getRoom(roomCode);
+    if (!this.canControlRoom(room, socketId) || !room.paused) return false;
+
+    const { since, remainingMs, action, phase } = room.paused;
+    room.paused = null;
+    // Le temps de pause ne compte pas dans le temps de réponse (ni dans les points de rapidité).
+    if (phase === 'playing' && room.currentRound) {
+      room.currentRound.startedAt += Date.now() - since;
+    }
+    this.scheduleRoomTimer(room, remainingMs, action);
+    this.io.to(room.code).emit('game_resumed', {
+      phase,
+      remainingMs: phase === 'playing' ? Math.max(0, remainingMs - ROUND_GRACE_MS) : remainingMs,
+      duration: room.currentRound ? room.currentRound.duration : null
+    });
+    return true;
   }
 
   submitAnswer(roomCode, socketId, optionId, clientTimestamp) {
     const room = this.getRoom(roomCode);
-    if (!room || room.status !== 'playing' || !room.currentRound) return;
+    if (!room || room.status !== 'playing' || !room.currentRound || room.paused) return;
 
     const player = room.players.get(socketId);
     // Un joueur arrivé pendant la manche n'a pas reçu les propositions : il joue à la suivante.
@@ -981,7 +1038,7 @@ class RoomManager {
 
   skipRound(roomCode, socketId) {
     const room = this.getRoom(roomCode);
-    if (!room || room.status !== 'playing' || room.hostSocketId !== socketId) return;
+    if (!room || room.status !== 'playing' || !this.canControlRoom(room, socketId)) return;
     this.endRound(room);
   }
 
@@ -1053,10 +1110,7 @@ class RoomManager {
   }
 
   endRound(room) {
-    if (room.roundTimer) {
-      clearTimeout(room.roundTimer);
-      room.roundTimer = null;
-    }
+    this.clearRoomTimer(room);
 
     room.status = 'round_result';
     const round = room.currentRound;
@@ -1158,21 +1212,18 @@ class RoomManager {
       });
     }
 
-    room.roundTimer = setTimeout(() => {
+    this.scheduleRoomTimer(room, room.settings.revealDuration * 1000, () => {
       room.currentRoundIndex += 1;
       if (isBattleRoyaleOver || room.currentRoundIndex >= room.gameTotalRounds) {
         this.endGame(room);
       } else {
         this.startRound(room);
       }
-    }, room.settings.revealDuration * 1000);
+    });
   }
 
   endGame(room) {
-    if (room.roundTimer) {
-      clearTimeout(room.roundTimer);
-      room.roundTimer = null;
-    }
+    this.clearRoomTimer(room);
 
     room.status = 'game_over';
     const finalLeaderboard = this.getPlayersList(room);
@@ -1291,7 +1342,7 @@ class RoomManager {
     const room = this.getRoom(roomCode);
     if (!room) return;
 
-    if (room.roundTimer) clearTimeout(room.roundTimer);
+    this.clearRoomTimer(room);
     if (room.countdownTimer) clearTimeout(room.countdownTimer);
     room.status = 'lobby';
     room.currentRoundIndex = 0;

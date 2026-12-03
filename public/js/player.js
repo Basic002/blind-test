@@ -1582,6 +1582,7 @@ socket.on('join_success', (data) => {
 
   vibrate(50);
   switchView('waiting');
+  if (data.paused) setPlayerPaused(true);
 });
 
 socket.on('rejoin_success', (data) => {
@@ -1615,6 +1616,11 @@ socket.on('rejoin_success', (data) => {
     switchView('gameover');
   } else {
     switchView('waiting');
+  }
+
+  if (data.paused) {
+    if (playerTimerInterval) clearInterval(playerTimerInterval);
+    setPlayerPaused(true);
   }
 
   showToast('bolt', 'Reconnecté !', 'Tu es de retour dans la partie');
@@ -1779,9 +1785,48 @@ socket.on('answer_received', (data) => {
   }
 });
 
+// ===== Pause décidée par l'hôte =====
+let playerGamePaused = false;
+let playerPauseOverlay = null;
+
+function setPlayerPaused(paused) {
+  playerGamePaused = paused;
+  if (!playerPauseOverlay) {
+    playerPauseOverlay = document.createElement('div');
+    playerPauseOverlay.className = 'game-pause-overlay';
+    playerPauseOverlay.setAttribute('role', 'status');
+    playerPauseOverlay.setAttribute('aria-live', 'polite');
+    playerPauseOverlay.innerHTML = `
+      <div class="game-pause-card">
+        <div class="game-pause-icon" aria-hidden="true">⏸</div>
+        <h2>Partie en pause</h2>
+        <p>L'hôte a mis la partie en pause. Le chrono reprendra là où il s'est arrêté.</p>
+      </div>
+    `;
+    document.body.appendChild(playerPauseOverlay);
+  }
+  playerPauseOverlay.style.display = paused ? 'flex' : 'none';
+}
+
+socket.on('game_paused', () => {
+  if (playerTimerInterval) clearInterval(playerTimerInterval);
+  setPlayerPaused(true);
+  vibrate(40);
+});
+
+socket.on('game_resumed', (data) => {
+  setPlayerPaused(false);
+  if (data.phase === 'playing' && data.duration && views.play.style.display !== 'none') {
+    startMobileTimer(data.duration, data.remainingMs);
+  }
+});
+
+['round_start_player', 'round_ended_player', 'game_over_player', 'back_to_lobby', 'room_closed']
+  .forEach(evt => socket.on(evt, () => setPlayerPaused(false)));
+
 document.querySelectorAll('.choice-btn').forEach(btn => {
   btn.addEventListener('click', () => {
-    if (hasAnsweredCurrentRound) return;
+    if (hasAnsweredCurrentRound || playerGamePaused) return;
     hasAnsweredCurrentRound = true;
 
     const optionId = btn.dataset.optionId;
@@ -1824,18 +1869,19 @@ socket.on('round_progression_update', (progression) => {
   }
 });
 
-function startMobileTimer(durationSeconds) {
+// remainingMs : temps restant quand le chrono reprend après une pause (sinon la manche entière).
+function startMobileTimer(durationSeconds, remainingMs = durationSeconds * 1000) {
   if (playerTimerInterval) clearInterval(playerTimerInterval);
 
   const timerBar = document.getElementById('player-timer-bar');
   const viewPlay = document.getElementById('view-play');
   const badge = document.getElementById('player-timer-countdown-badge');
-  const startTime = Date.now();
   const totalMs = durationSeconds * 1000;
+  const startTime = Date.now() - Math.max(0, totalMs - remainingMs);
   let lastWarningSecond = -1;
 
   if (timerBar) {
-    timerBar.style.width = '100%';
+    timerBar.style.width = `${Math.min(100, (remainingMs / totalMs) * 100)}%`;
     timerBar.style.boxShadow = '';
     timerBar.classList.remove('timer-warning-pulse');
   }

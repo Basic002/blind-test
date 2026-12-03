@@ -3402,3 +3402,46 @@ summary:focus-visible,
 }
 .friends-add-btn { color: var(--party-cyan, #38bdf8); border-color: currentColor; font-size: 1.1rem; }
 .friends-remove-btn:hover { color: #ef4444; border-color: #ef4444; }
+/* ===== Pause de la partie ===== */
+.host-pause-btn {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 900;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.7rem 1.2rem;
+  border-radius: 9999px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  background: rgba(13, 19, 48, 0.85);
+  color: #fff;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+.host-pause-btn:hover { border-color: var(--party-cyan, #38bdf8); }
+.game-pause-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: rgba(5, 8, 22, 0.82);
+  backdrop-filter: blur(8px);
+}
+.game-pause-card {
+  max-width: 460px;
+  text-align: center;
+  padding: 2rem 1.75rem;
+  border-radius: 24px;
+  background: #0d1330;
+  border: 2px solid var(--border-card, #283770);
+}
+.game-pause-card h2 { font-size: 1.8rem; font-weight: 800; margin: 0.5rem 0; }
+.game-pause-card p { color: var(--text-secondary, #cbd5e1); margin: 0 0 1.25rem; line-height: 1.5; }
+.game-pause-card p:last-child { margin-bottom: 0; }
+.game-pause-icon { font-size: 3rem; }
