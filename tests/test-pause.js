@@ -74,6 +74,8 @@ async function run() {
   player.emit('submit_answer', { optionId: round.options[0].id, clientTimestamp: Date.now() });
   await once(player, 'answer_received');
   const ended = await once(host, 'round_ended_host');
+  assert(ended.roundStats && ended.roundStats.answeredCount === 1 && ended.roundIndex === 1 && ended.totalRounds === 2,
+    'La fin de manche doit fournir les statistiques utilisées par le présentateur');
   const me = ended.leaderboard.find(p => p.nickname === 'Joueuse');
   const correct = round.options[0].id;
   if (me.score > 0) {
