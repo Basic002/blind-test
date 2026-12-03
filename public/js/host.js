@@ -1466,6 +1466,7 @@ function renderThemes(themes, activeThemeId) {
       ${theme.id === 'cinema' ? '<span class="theme-badge-anime" style="background: #dc2626;">CINÉMA</span>' : ''}
       ${theme.id === 'series' ? '<span class="theme-badge-anime" style="background: #9333ea;">SÉRIES</span>' : ''}
       ${theme.id === 'gaming' ? '<span class="theme-badge-anime" style="background: #059669;">GAMING</span>' : ''}
+      ${theme.id === 'mix' ? '<span class="theme-badge-anime" style="background: linear-gradient(90deg, #db2777, #7c3aed);">MIX</span>' : ''}
       <div class="theme-icon" style="display: flex; align-items: center; justify-content: center;">${renderThemeIcon(theme.id || theme.icon, 36)}</div>
       <div class="theme-title">${theme.name}</div>
     `;
@@ -1688,7 +1689,7 @@ socket.on('round_start_host', (data) => {
     document.getElementById('round-question-subtext').textContent = 'Devinez le bon jeu vidéo sur votre manette !';
   } else {
     const themeObj = currentThemes.find(t => t.id === selectedThemeId);
-    document.getElementById('round-mode-display').textContent = themeObj ? themeObj.name : 'Melovix';
+    document.getElementById('round-mode-display').textContent = data.themeLabel || (themeObj ? themeObj.name : 'Melovix');
     document.getElementById('round-question-heading').textContent = 'Écoutez l\'extrait...';
     document.getElementById('round-question-subtext').textContent = 'Devinez le bon titre sur votre manette !';
   }

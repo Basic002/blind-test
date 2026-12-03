@@ -248,7 +248,31 @@ async function getFreshTrackPreview(trackId) {
   }
 }
 
+// Thèmes tirés au sort par le mode « Mix Surprise ».
+const MIX_SOURCE_THEMES = ['disney', 'anime', 'cinema', 'series', 'gaming', 'rap-fr', '80s-fr', '2000s', 'pop-hits', 'rock'];
+
+// Regroupe les morceaux de plusieurs thèmes ; chaque morceau garde son thème d'origine (sourceTheme)
+// pour que ses leurres soient tirés dans le même thème.
+async function fetchMixTracks() {
+  const results = await Promise.allSettled(MIX_SOURCE_THEMES.map(id => getTracksForTheme(id)));
+  const tracks = [];
+  const loadedThemes = [];
+  results.forEach((result, idx) => {
+    if (result.status !== 'fulfilled' || !Array.isArray(result.value) || result.value.length < 4) return;
+    const sourceTheme = MIX_SOURCE_THEMES[idx];
+    loadedThemes.push(sourceTheme);
+    for (const t of result.value) tracks.push({ ...t, sourceTheme });
+  });
+  if (loadedThemes.length < 2) {
+    throw new Error('Impossible de charger assez de thèmes pour le Mix');
+  }
+  return tracks;
+}
+
 async function getTracksForTheme(themeId, customPlaylistId = null) {
+  if (themeId === 'mix') {
+    return await fetchMixTracks();
+  }
   if (themeId === 'anime') {
     return await fetchAnimeCatalog();
   }

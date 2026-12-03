@@ -32,6 +32,39 @@ function generateRoomCode() {
   return code;
 }
 
+// Mode Mix : alterne les thèmes d'une manche à l'autre (tourniquet sur un ordre tiré au sort).
+function pickMixTracks(tracks, count) {
+  const byTheme = new Map();
+  for (const t of shuffleArray(tracks)) {
+    const key = t.sourceTheme || 'autre';
+    if (!byTheme.has(key)) byTheme.set(key, []);
+    byTheme.get(key).push(t);
+  }
+  const order = shuffleArray([...byTheme.keys()]);
+  const picked = [];
+  const usedIds = new Set();
+  let cursor = 0;
+  while (picked.length < count && order.length > 0) {
+    const theme = order[cursor % order.length];
+    const bucket = byTheme.get(theme);
+    const next = bucket.find(t => !usedIds.has(t.id));
+    if (!next) {
+      order.splice(cursor % order.length, 1);
+      continue;
+    }
+    bucket.splice(bucket.indexOf(next), 1);
+    usedIds.add(next.id);
+    picked.push(next);
+    cursor++;
+  }
+  return picked;
+}
+
+function getThemeName(themeId) {
+  const theme = THEMES.find(t => t.id === themeId);
+  return theme ? theme.name : null;
+}
+
 function calculateAwards(room, finalLeaderboard) {
   const awards = [];
   const players = Array.from(room.players.values()).filter(p => p.gameStats);
@@ -649,7 +682,10 @@ class RoomManager {
       availableTracks = room.tracksPool;
     }
 
-    room.gameTracks = shuffleArray(availableTracks).slice(0, totalRounds);
+    room.gameTracks = room.themeId === 'mix'
+      ? pickMixTracks(availableTracks, totalRounds)
+      : shuffleArray(availableTracks).slice(0, totalRounds);
+    room.gameTotalRounds = room.gameTracks.length;
     for (const t of room.gameTracks) {
       room.playedTrackIds.add(t.id);
     }
@@ -709,7 +745,12 @@ class RoomManager {
 
     const category = getTrackCategory(currentTrack, room.themeId);
     const { isAnime, isDisney, isCinema, isSeries, isGaming } = getCategoryFlags(category);
-    const shuffledOptions = buildRoundOptions(currentTrack, room.tracksPool, category, room.settings.difficulty);
+    // En Mix, les leurres viennent du même thème que le morceau joué.
+    const optionsPool = currentTrack.sourceTheme
+      ? room.tracksPool.filter(t => t.sourceTheme === currentTrack.sourceTheme)
+      : room.tracksPool;
+    const shuffledOptions = buildRoundOptions(currentTrack, optionsPool, category, room.settings.difficulty);
+    const themeLabel = getThemeName(currentTrack.sourceTheme || room.themeId);
 
     for (const player of room.players.values()) {
       player.hasAnswered = false;
@@ -744,6 +785,7 @@ class RoomManager {
       teamScores: this.getTeamScores(room),
       survivorsCount: Array.from(room.players.values()).filter(p => !p.isEliminated).length,
       audioPreview: `/api/audio-preview/${currentTrack.id}`,
+      themeLabel,
       fallbackPreview: currentTrack.preview,
       isAnime,
       isDisney,

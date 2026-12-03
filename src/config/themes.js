@@ -84,6 +84,13 @@ const THEMES = [
     playlistId: '1306931615'
   },
   {
+    id: 'mix',
+    name: 'Mix Surprise',
+    icon: 'mix',
+    description: 'Chaque manche tire un thème différent : Disney, animés, rap, jeux vidéo, années 80...',
+    playlistId: null
+  },
+  {
     id: 'custom',
     name: 'Lien Deezer...',
     icon: 'custom',

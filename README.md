@@ -106,6 +106,7 @@ L'application intègre une sélection variée de playlists Deezer prêtes à l'e
 | 💾 **Années 2000** | Les hits internationaux incontournables des années 2000 |
 | 🪩 **Années 80** | Disco, synthwave et légendes des années 80 |
 | 🔥 **Pop & Hits** | Les plus grands succès radio internationaux actuels |
+| 🔀 **Mix Surprise** | Un thème différent à chaque manche (Disney, animés, ciné, séries, jeux vidéo, rap, rock, années 80/2000, pop) |
 | 🔗 **Playlist Personnalisée** | Collez n'importe quel lien ou identifiant de playlist publique Deezer ! |
 
 ---
