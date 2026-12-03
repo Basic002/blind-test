@@ -1306,8 +1306,12 @@ let selectedGameMode = 'classic';
 let selectedSurvivalLives = 3;
 let selectedTeamCount = 2;
 
+const DIFFICULTY_LABELS = { easy: 'Facile', normal: 'Normal', hard: 'Difficile' };
+
 function applyGameModeUI(settings) {
   if (!settings) return;
+  const difficultySel = document.getElementById('difficulty-select');
+  if (difficultySel && settings.difficulty) difficultySel.value = settings.difficulty;
   selectedGameMode = settings.gameMode || selectedGameMode;
   selectedSurvivalLives = settings.survivalLives || selectedSurvivalLives;
   selectedTeamCount = settings.teamCount || selectedTeamCount;
@@ -1489,6 +1493,7 @@ function renderThemes(themes, activeThemeId) {
 function sendSettingsUpdate() {
   const rounds = parseInt(document.getElementById('rounds-select').value, 10);
   const duration = parseInt(document.getElementById('duration-select').value, 10);
+  const difficulty = document.getElementById('difficulty-select').value;
   const customPlaylistId = document.getElementById('custom-playlist-input').value.trim();
 
   socket.emit('update_settings', {
@@ -1496,6 +1501,7 @@ function sendSettingsUpdate() {
     customPlaylistId: selectedThemeId === 'custom' ? customPlaylistId : null,
     totalRounds: rounds,
     roundDuration: duration,
+    difficulty,
     gameMode: selectedGameMode,
     survivalLives: selectedSurvivalLives,
     teamCount: selectedTeamCount
@@ -1504,6 +1510,7 @@ function sendSettingsUpdate() {
 
 document.getElementById('rounds-select').addEventListener('change', sendSettingsUpdate);
 document.getElementById('duration-select').addEventListener('change', sendSettingsUpdate);
+document.getElementById('difficulty-select').addEventListener('change', sendSettingsUpdate);
 document.getElementById('custom-playlist-input').addEventListener('input', sendSettingsUpdate);
 
 socket.on('player_joined', (data) => {
@@ -1632,7 +1639,9 @@ socket.on('round_start_host', (data) => {
   const skipBtn = document.getElementById('skip-round-btn');
   if (skipBtn) skipBtn.style.display = 'none';
 
-  document.getElementById('round-number-display').textContent = `Manche 0${data.roundIndex} / 0${data.totalRounds}`.replace(/0(\d\d)/g, '$1');
+  const roundLabel = `Manche 0${data.roundIndex} / 0${data.totalRounds}`.replace(/0(\d\d)/g, '$1');
+  const difficultyLabel = data.difficulty && data.difficulty !== 'normal' ? ` · ${DIFFICULTY_LABELS[data.difficulty] || ''}` : '';
+  document.getElementById('round-number-display').textContent = roundLabel + difficultyLabel;
 
   if (data.gameMode) selectedGameMode = data.gameMode;
   if (selectedGameMode === 'teams') {

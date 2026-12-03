@@ -60,6 +60,33 @@ const CATEGORIES = {
 };
 
 const CATEGORY_IDS = Object.keys(CATEGORIES);
+
+// Niveaux de difficulté :
+// - facile : 3 propositions, leurres au hasard, points réduits
+// - normal : 4 propositions, leurres au hasard
+// - difficile : 4 propositions, leurres proches (même artiste/compositeur), artiste masqué
+//   sur les thèmes musicaux, points majorés
+const DIFFICULTIES = {
+  easy: { label: 'Facile', distractors: 2, similar: false, hideArtist: false, pointsMultiplier: 0.8 },
+  normal: { label: 'Normal', distractors: 3, similar: false, hideArtist: false, pointsMultiplier: 1 },
+  hard: { label: 'Difficile', distractors: 3, similar: true, hideArtist: true, pointsMultiplier: 1.25 }
+};
+
+function getDifficulty(id) {
+  return DIFFICULTIES[id] || DIFFICULTIES.normal;
+}
+
+const sameArtist = (a, b) => Boolean(a.artist && b.artist && a.artist.toLowerCase() === b.artist.toLowerCase());
+
+// En difficile, les morceaux du même artiste passent en tête des leurres possibles.
+function orderCandidates(track, pool, similar) {
+  const shuffled = shuffleArray(pool);
+  if (!similar) return shuffled;
+  return [
+    ...shuffled.filter(t => sameArtist(t, track)),
+    ...shuffled.filter(t => !sameArtist(t, track))
+  ];
+}
 const MUSIC_QUESTION = 'Trouve le morceau !';
 
 function shuffleArray(array) {
@@ -97,15 +124,17 @@ function getQuestionLabel(category) {
 }
 
 // Construit les propositions (bonne réponse + leurres), mélangées.
-function buildRoundOptions(track, pool, category) {
-  const distractorCount = 3;
+function buildRoundOptions(track, pool, category, difficultyId = 'normal') {
+  const difficulty = getDifficulty(difficultyId);
+  const distractorCount = difficulty.distractors;
+  const candidates = orderCandidates(track, pool, difficulty.similar);
 
   if (category) {
     const { field, optionLabel, fallbacks } = CATEGORIES[category];
     const chosen = new Set([track[field].toLowerCase()]);
     const distractors = [];
 
-    for (const t of shuffleArray(pool)) {
+    for (const t of candidates) {
       if (distractors.length >= distractorCount) break;
       const value = t[field];
       if (value && !chosen.has(value.toLowerCase())) {
@@ -132,7 +161,7 @@ function buildRoundOptions(track, pool, category) {
   const chosenKeys = new Set([keyOf(track)]);
   const distractors = [];
 
-  for (const t of shuffleArray(pool)) {
+  for (const t of candidates) {
     if (distractors.length >= distractorCount) break;
     if (t.id === track.id) continue;
     const key = keyOf(t);
@@ -142,14 +171,18 @@ function buildRoundOptions(track, pool, category) {
     }
   }
 
+  // En difficile, l'artiste n'est pas affiché : il faut reconnaître le titre lui-même.
+  const artistOf = t => (difficulty.hideArtist ? null : t.artist);
   return shuffleArray([
-    { id: track.id, title: track.title, artist: track.artist },
-    ...distractors.map(d => ({ id: d.id, title: d.title, artist: d.artist }))
+    { id: track.id, title: track.title, artist: artistOf(track) },
+    ...distractors.map(d => ({ id: d.id, title: d.title, artist: artistOf(d) }))
   ]);
 }
 
 module.exports = {
   CATEGORIES,
+  DIFFICULTIES,
+  getDifficulty,
   shuffleArray,
   getTrackCategory,
   getCategoryFlags,

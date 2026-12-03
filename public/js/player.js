@@ -1680,7 +1680,11 @@ function handleRoundStartPlayer(data) {
 
   updateHeaderModeBadge();
 
-  document.getElementById('player-round-badge').textContent = `Manche 0${data.roundIndex} / 0${data.totalRounds}`.replace(/0(\d\d)/g, '$1');
+  const roundLabel = `Manche 0${data.roundIndex} / 0${data.totalRounds}`.replace(/0(\d\d)/g, '$1');
+  const difficultyLabels = { easy: 'Facile', hard: 'Difficile' };
+  document.getElementById('player-round-badge').textContent = difficultyLabels[data.difficulty]
+    ? `${roundLabel} · ${difficultyLabels[data.difficulty]}`
+    : roundLabel;
   const modeText = document.getElementById('player-question-mode');
   if (modeText) {
     if (data.isDisney) {
@@ -1724,7 +1728,10 @@ function handleRoundStartPlayer(data) {
         titleEl.style.fontSize = '';
       }
       const subLabel = data.isDisney ? 'Film Disney' : (data.isAnime ? 'Animé' : (data.isCinema ? 'Film culte' : (data.isSeries ? 'Série TV' : (data.isGaming ? 'Jeu Vidéo' : option.artist))));
-      btn.querySelector('.choice-artist').textContent = subLabel;
+      // En difficulté « Difficile », l'artiste n'est pas envoyé : la ligne est masquée.
+      const artistEl = btn.querySelector('.choice-artist');
+      artistEl.textContent = subLabel || '';
+      artistEl.style.display = subLabel ? '' : 'none';
       btn.style.display = 'flex';
     } else {
       btn.style.display = 'none';

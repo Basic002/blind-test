@@ -7,7 +7,9 @@ const {
   getTrackCategory,
   getCategoryFlags,
   getQuestionLabel,
-  buildRoundOptions
+  buildRoundOptions,
+  DIFFICULTIES,
+  getDifficulty
 } = require('./gameContent');
 const accountManager = require('./accountManager');
 
@@ -183,6 +185,7 @@ class RoomManager {
       customPlaylistId: null,
       settings: {
         gameMode: 'classic',
+        difficulty: 'normal',
         survivalLives: 3,
         teamCount: 2,
         totalRounds: 10,
@@ -336,6 +339,7 @@ class RoomManager {
         roundIndex: room.currentRoundIndex + 1,
         totalRounds: room.gameTotalRounds || room.settings.totalRounds,
         gameMode: room.settings.gameMode,
+        difficulty: room.settings.difficulty || 'normal',
         lives: foundPlayer.lives !== undefined ? foundPlayer.lives : (room.settings.survivalLives || 3),
         isEliminated: Boolean(foundPlayer.isEliminated),
         teamId: foundPlayer.teamId || 'red',
@@ -564,6 +568,9 @@ class RoomManager {
         });
       }
     }
+    if (typeof settings.difficulty === 'string' && DIFFICULTIES[settings.difficulty]) {
+      room.settings.difficulty = settings.difficulty;
+    }
     if (settings.survivalLives) {
       room.settings.survivalLives = [1, 3, 5].includes(Number(settings.survivalLives)) ? Number(settings.survivalLives) : 3;
       for (const p of room.players.values()) {
@@ -702,7 +709,7 @@ class RoomManager {
 
     const category = getTrackCategory(currentTrack, room.themeId);
     const { isAnime, isDisney, isCinema, isSeries, isGaming } = getCategoryFlags(category);
-    const shuffledOptions = buildRoundOptions(currentTrack, room.tracksPool, category);
+    const shuffledOptions = buildRoundOptions(currentTrack, room.tracksPool, category, room.settings.difficulty);
 
     for (const player of room.players.values()) {
       player.hasAnswered = false;
@@ -733,6 +740,7 @@ class RoomManager {
       roundIndex: room.currentRoundIndex + 1,
       totalRounds: room.gameTotalRounds,
       gameMode: room.settings.gameMode,
+      difficulty: room.settings.difficulty || 'normal',
       teamScores: this.getTeamScores(room),
       survivorsCount: Array.from(room.players.values()).filter(p => !p.isEliminated).length,
       audioPreview: `/api/audio-preview/${currentTrack.id}`,
@@ -753,6 +761,7 @@ class RoomManager {
         roundIndex: room.currentRoundIndex + 1,
         totalRounds: room.gameTotalRounds,
         gameMode: room.settings.gameMode,
+        difficulty: room.settings.difficulty || 'normal',
         lives: player.lives !== undefined ? player.lives : (room.settings.survivalLives || 3),
         isEliminated: Boolean(player.isEliminated),
         teamId: player.teamId || 'red',
@@ -798,7 +807,8 @@ class RoomManager {
       if (!isSpectator) {
         const totalTimeMs = round.duration * 1000;
         const speedFactor = Math.max(0, 1 - (responseTimeMs / totalTimeMs));
-        const basePoints = Math.round(500 + (500 * speedFactor));
+        const multiplier = getDifficulty(room.settings.difficulty).pointsMultiplier;
+        const basePoints = Math.round((500 + (500 * speedFactor)) * multiplier);
         const streakBonus = Math.min(200, player.streak * 50);
         pointsEarned = basePoints + streakBonus;
 

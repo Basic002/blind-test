@@ -200,6 +200,15 @@
                 <option value="30">30 secondes</option>
               </select>
             </div>
+            <div>
+              <label for="difficulty-select" style="font-weight: 600; font-size: 0.8rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; display: block; margin-bottom: 0.4rem;">Difficulté</label>
+              <select id="difficulty-select" class="form-input form-select" aria-describedby="difficulty-help">
+                <option value="easy">Facile (3 choix, points ×0,8)</option>
+                <option value="normal" selected>Normal (4 choix)</option>
+                <option value="hard">Difficile (leurres proches, points ×1,25)</option>
+              </select>
+              <div id="difficulty-help" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.35rem; max-width: 300px;">En difficile, les leurres viennent du même artiste et l'artiste n'est plus affiché.</div>
+            </div>
           </div>
 
           <div class="game-panel lobby-players-card">
