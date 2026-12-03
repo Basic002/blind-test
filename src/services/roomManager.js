@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { getTracksForTheme } = require('./deezerService');
+const { getTracksForTheme, getFreshTrackPreview } = require('./deezerService');
 const { THEMES } = require('../config/themes');
 const { sanitizeAvatar } = require('../utils/sanitize');
 const {
@@ -673,6 +673,9 @@ class RoomManager {
       };
     }
 
+    // Le lien d'extrait du 1er morceau est demandé à Deezer pendant le compte à rebours.
+    this.warmTrackPreview(room.gameTracks[0]);
+
     room.status = 'countdown';
     this.io.to(room.code).emit('game_countdown', { duration: 3 });
     if (room.countdownTimer) {
@@ -906,6 +909,12 @@ class RoomManager {
     this.endRound(room);
   }
 
+  // Met en cache le lien d'extrait Deezer d'un morceau à l'avance (sans attendre le résultat).
+  warmTrackPreview(track) {
+    if (!track || !/^\d+$/.test(String(track.id))) return;
+    getFreshTrackPreview(track.id).catch(() => {});
+  }
+
   // Joueurs attendus pour la manche : connectés, et non éliminés en mode survie.
   getActivePlayers(room) {
     const isSurvival = room.settings.gameMode === 'survival';
@@ -963,6 +972,11 @@ class RoomManager {
       room.currentRound.isBattleRoyaleOver = isBattleRoyaleOver;
     }
 
+    // Morceau suivant : le serveur prépare son lien et l'hôte le télécharge pendant la révélation.
+    const hasNextRound = !isBattleRoyaleOver && room.currentRoundIndex + 1 < room.gameTotalRounds;
+    const nextTrack = hasNextRound ? room.gameTracks[room.currentRoundIndex + 1] : null;
+    this.warmTrackPreview(nextTrack);
+
     this.io.to(room.hostSocketId).emit('round_ended_host', {
       track: {
         id: correctTrack.id,
@@ -987,7 +1001,8 @@ class RoomManager {
       totalSurvivorsStart: room.players.size,
       isBattleRoyaleOver,
       revealDuration: room.settings.revealDuration,
-      gameMode: room.settings.gameMode
+      gameMode: room.settings.gameMode,
+      nextAudioPreview: nextTrack ? `/api/audio-preview/${nextTrack.id}` : null
     });
 
     for (const [socketId, player] of room.players) {

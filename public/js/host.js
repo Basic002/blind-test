@@ -1691,7 +1691,7 @@ socket.on('round_start_host', (data) => {
   currentAudioFallback = data.fallbackPreview || null;
   audioPlayer.pause();
   audioPlayer.volume = parseFloat(volumeSlider.value);
-  audioPlayer.src = data.audioPreview;
+  audioPlayer.src = takePreloadedAudio(data.audioPreview);
   audioPlayer.load();
 
   const playPromise = audioPlayer.play();
@@ -1841,6 +1841,7 @@ function startRoundTimer(durationSeconds) {
 }
 
 socket.on('round_ended_host', (data) => {
+  preloadNextAudio(data.nextAudioPreview);
   if (roundTimerInterval) clearInterval(roundTimerInterval);
   stopHostEqualizer();
   hideAudioPrompt();
@@ -1945,6 +1946,51 @@ socket.on('round_ended_host', (data) => {
 
   renderLeaderboard(data.leaderboard);
 });
+
+// Préchargement : l'extrait de la manche suivante est téléchargé pendant la révélation,
+// pour que la musique démarre sans blanc au début de la manche.
+let preloadedAudio = null;
+
+function releasePreloadedAudio() {
+  if (preloadedAudio) {
+    if (preloadedAudio.controller) preloadedAudio.controller.abort();
+    if (preloadedAudio.blobUrl) URL.revokeObjectURL(preloadedAudio.blobUrl);
+  }
+  preloadedAudio = null;
+}
+
+function preloadNextAudio(url) {
+  if (preloadedAudio && preloadedAudio.url === url) return;
+  releasePreloadedAudio();
+  if (!url || typeof fetch !== 'function' || typeof AbortController !== 'function') return;
+  const entry = { url, blobUrl: null, controller: new AbortController() };
+  preloadedAudio = entry;
+  fetch(url, { signal: entry.controller.signal })
+    .then(res => (res.ok ? res.blob() : null))
+    .then(blob => {
+      if (blob && preloadedAudio === entry) {
+        entry.blobUrl = URL.createObjectURL(blob);
+        entry.controller = null;
+      }
+    })
+    .catch(() => {});
+}
+
+// Renvoie la version déjà téléchargée si elle est prête, sinon l'URL normale (streaming).
+let lastPlayedBlobUrl = null;
+function takePreloadedAudio(url) {
+  if (lastPlayedBlobUrl) {
+    URL.revokeObjectURL(lastPlayedBlobUrl);
+    lastPlayedBlobUrl = null;
+  }
+  if (preloadedAudio && preloadedAudio.url === url && preloadedAudio.blobUrl) {
+    lastPlayedBlobUrl = preloadedAudio.blobUrl;
+    preloadedAudio = null;
+    return lastPlayedBlobUrl;
+  }
+  releasePreloadedAudio();
+  return url;
+}
 
 function renderLeaderboard(leaderboard) {
   const container = document.getElementById('reveal-leaderboard');
