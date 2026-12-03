@@ -61,8 +61,13 @@ async function runSecurityAudit() {
   const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   const htmls = [hostHtml, indexHtml];
 
+  // On cherche les traceurs dans les scripts chargés et les URLs, pas dans le texte de la page
+  // (le filtre selfie « Pixel 8-Bit » n'est pas un pixel de suivi).
+  const trackerPattern = /(google-analytics|googletagmanager|gtag\/js|connect\.facebook|facebook\.net|fbq\(|clarity\.ms|hotjar)/i;
   for (const html of htmls) {
-    if (/google-analytics|gtag|facebook|pixel|clarity|hotjar/i.test(html)) {
+    const scriptTags = html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) || [];
+    const urls = html.match(/(?:src|href)=["'][^"']+["']/gi) || [];
+    if ([...scriptTags, ...urls].some(chunk => trackerPattern.test(chunk))) {
       throw new Error('Script d\'analyse ou traceur tiers détecté dans les pages publiques !');
     }
   }

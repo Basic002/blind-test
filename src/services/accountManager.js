@@ -5,7 +5,10 @@ const { getLevelInfo } = require('../config/levels');
 const { ACHIEVEMENTS } = require('../config/achievements');
 const { sanitizeAvatar } = require('../utils/sanitize');
 
-const DATA_DIR = path.join(__dirname, '../../data');
+// MELOVIX_DATA_DIR permet aux tests d'utiliser un dossier jetable au lieu des vrais comptes.
+const DATA_DIR = process.env.MELOVIX_DATA_DIR
+  ? path.resolve(process.env.MELOVIX_DATA_DIR)
+  : path.join(__dirname, '../../data');
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 
 const USERNAME_REGEX = /^[\p{L}\p{N}_\- ]{2,16}$/u;

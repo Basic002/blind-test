@@ -51,7 +51,10 @@ app.use((req, res, next) => {
 });
 
 app.use(cors());
-app.use(express.json({ limit: '2mb' }));
+// Corps JSON limités à 10 Ko (protection mémoire) ; seule la route d'avatar accepte une photo.
+const jsonSmall = express.json({ limit: '10kb' });
+const jsonAvatar = express.json({ limit: '200kb' });
+app.use((req, res, next) => (req.path === '/api/auth/avatar' ? jsonAvatar : jsonSmall)(req, res, next));
 app.use(express.static(path.join(__dirname, '../public')));
 
 app.get('/api/themes', (req, res) => {
