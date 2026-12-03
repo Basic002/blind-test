@@ -12,12 +12,16 @@ const DATA_DIR = process.env.MELOVIX_DATA_DIR
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 
 const USERNAME_REGEX = /^[\p{L}\p{N}_\- ]{2,16}$/u;
+const SAVE_DELAY_MS = 1000;
 
 class AccountManager {
   constructor() {
     this.accounts = new Map();
     this.usernameIndex = new Map();
     this.sessions = new Map();
+    this.saveTimer = null;
+    this.writing = false;
+    this.dirty = false;
     this.initStorage();
   }
 
@@ -29,7 +33,16 @@ class AccountManager {
 
       if (fs.existsSync(ACCOUNTS_FILE)) {
         const raw = fs.readFileSync(ACCOUNTS_FILE, 'utf8');
-        const data = JSON.parse(raw);
+        let data;
+        try {
+          data = JSON.parse(raw);
+        } catch (parseErr) {
+          // Fichier illisible : on le met de côté au lieu de l'écraser à la prochaine sauvegarde.
+          const backup = `${ACCOUNTS_FILE}.corrompu-${Date.now()}`;
+          fs.copyFileSync(ACCOUNTS_FILE, backup);
+          console.error(`Fichier de comptes illisible, copie conservée dans ${backup}`);
+          data = [];
+        }
         if (Array.isArray(data)) {
           for (const acc of data) {
             this.accounts.set(acc.id, acc);
@@ -49,13 +62,57 @@ class AccountManager {
     }
   }
 
+  serializeAccounts() {
+    return JSON.stringify(Array.from(this.accounts.values()), null, 2);
+  }
+
+  // Sauvegarde différée : plusieurs modifications rapprochées (une par réponse de joueur)
+  // donnent une seule écriture, faite en tâche de fond sans bloquer le serveur.
   saveStorage() {
+    this.dirty = true;
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.writeStorageAsync();
+    }, SAVE_DELAY_MS);
+    if (this.saveTimer.unref) this.saveTimer.unref();
+  }
+
+  async writeStorageAsync() {
+    if (this.writing) {
+      this.saveStorage();
+      return;
+    }
+    this.writing = true;
+    this.dirty = false;
+    const tmpFile = `${ACCOUNTS_FILE}.tmp`;
     try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-      }
-      const data = Array.from(this.accounts.values());
-      fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(data, null, 2), 'utf8');
+      await fs.promises.mkdir(DATA_DIR, { recursive: true });
+      // Écriture dans un fichier temporaire puis renommage : un arrêt brutal
+      // ne peut jamais laisser un accounts.json à moitié écrit.
+      await fs.promises.writeFile(tmpFile, this.serializeAccounts(), 'utf8');
+      await fs.promises.rename(tmpFile, ACCOUNTS_FILE);
+    } catch (err) {
+      this.dirty = true;
+      console.error('Erreur sauvegarde comptes:', err);
+    } finally {
+      this.writing = false;
+    }
+  }
+
+  // Écriture immédiate et synchrone, utilisée à l'arrêt du serveur.
+  flushStorageSync() {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.dirty) return;
+    const tmpFile = `${ACCOUNTS_FILE}.tmp`;
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(tmpFile, this.serializeAccounts(), 'utf8');
+      fs.renameSync(tmpFile, ACCOUNTS_FILE);
+      this.dirty = false;
     } catch (err) {
       console.error('Erreur sauvegarde comptes:', err);
     }
@@ -397,5 +454,11 @@ class AccountManager {
 }
 
 const accountManager = new AccountManager();
+
+// Aucune modification en attente ne doit être perdue quand le serveur s'arrête.
+process.on('exit', () => accountManager.flushStorageSync());
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => process.exit(0));
+}
 
 module.exports = accountManager;
