@@ -53,12 +53,25 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
   - Révèle la pochette d'album, le titre, l'artiste et le classement dynamique entre chaque manche.
   - Célèbre les gagnants sur un podium final avec distinctions, graphique d'évolution des scores et feux d'artifice de confettis.
   - Contrôle total pour l'hôte : choix du mode de jeu (**Classique**, **Équipes** 2 ou 4, **Survie Battle Royale**), durée (10s, 20s, 30s) et nombre de manches (5 à 20).
+  - **3 niveaux de difficulté** : Facile (3 choix, points ×0,8), Normal (4 choix) et Difficile (leurres du même artiste, artiste masqué, points ×1,25).
+  - **Recherche de playlists Deezer** directement depuis l'écran hôte, sans copier de lien.
+  - **Récapitulatif de fin de partie** : la liste des morceaux joués avec pochette, bonne réponse et taux de réussite par manche.
+  - Le morceau suivant est **préchargé** pendant la révélation pour un enchaînement sans attente.
+  - Bouton pour passer à la suite dès que tout le monde a répondu.
 - **Manette Joueur (Smartphone)** :
   - Interface tactile ultra-réactive conçue pour mobile avec **anti-veille écran** automatique (`Wake Lock API`).
   - **Selfies & 10 filtres déformants** en temps réel (Gros Nez, Mégamind, Tourbillon, Chonky Wide, Girafe, Symétrie, Pixel 8-Bit...).
   - **Boîte à Sons (10 mèmes iconiques)** utilisable en salle d'attente et sur le podium de fin de partie (son joué directement sur l'écran hôte).
   - Réactions animées en direct, retour haptique (vibrations) et indicateurs de série (*streak* 🔥).
   - Notifications toasts en direct lors des gains de succès ou montées de niveau.
+  - **Rejoindre une partie déjà lancée** : le joueur entre à la manche suivante (en spectateur en mode Survie).
+  - Récapitulatif personnel de ses réponses en fin de partie.
+- **Classement global** : top des comptes par niveau, victoires, points cumulés ou précision, consultable depuis l'écran hôte et la manette.
+- **Accessibilité** :
+  - Navigation complète au clavier, avec un contour de focus visible.
+  - Fenêtres et annonces adaptées aux lecteurs d'écran.
+  - Équipes reconnaissables sans la couleur (icône et nom).
+  - Respect du réglage « réduire les animations ».
 - **Interface Ordinateur** :
   - Curseur néon personnalisé haute fluidité avec traînée de fumée rendue sur `<canvas>` (désactivé automatiquement sur écrans tactiles).
 
@@ -121,13 +134,19 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
    - Les adresses IP ne sont jamais persistées sur disque.
 2. **Cryptographie & Mots de Passe** :
    - Mots de passe salés individuellement avec un sel cryptographique aléatoire de 128 bits.
-   - Hachage cryptographique **PBKDF2** (SHA-512, 10 000 itérations).
+   - Hachage **scrypt** (coûteux en mémoire, calculé sans bloquer le serveur). Les anciens condensats PBKDF2 sont migrés automatiquement à la connexion suivante.
+   - Comparaisons en temps constant, y compris pour un pseudo inconnu (pas d'énumération des comptes).
+   - Jetons de session stockés uniquement sous forme de condensat SHA-256, valables 30 jours, 5 appareils maximum par compte.
    - Les condensats de mot de passe, sels et jetons de session ne sont jamais exposés aux clients.
+   - Rejoindre un salon avec son compte exige le jeton de session : impossible de se faire passer pour un autre joueur.
 3. **Exclusion Git Étanche** :
    - Le dossier `data/*` est entièrement exclu du versionnement Git pour protéger les données locales de compte.
+   - Écriture atomique de `accounts.json` (fichier temporaire puis renommage) : pas de fichier corrompu en cas de coupure. Un fichier illisible est mis de côté au lieu d'être écrasé.
 4. **Protections Anti-Abus & Robustesse** :
    - **Rate Limiting** : Limiteur de débit à fenêtre glissante sur l'authentification (HTTP et Socket.IO) anti force-brute.
-   - **Protection DoS** : Limite stricte de taille des requêtes JSON (`limit: '10kb'`).
+   - **Protection DoS** : Limite stricte de taille des requêtes JSON (10 ko, 200 ko pour l'envoi d'avatar).
+   - **Même origine uniquement** : aucune politique CORS ouverte, l'API n'est utilisable que depuis le site lui-même.
+   - **Derrière un proxy** : l'IP réelle n'est lue dans `X-Forwarded-For` que si `TRUST_PROXY` est activé (sinon un joueur pourrait contourner le limiteur de débit).
    - **Protection XSS & Injections** : Validation regex stricte des pseudonymes (2 à 16 caractères) et échappement HTML systématique sur toutes les vues.
    - **En-têtes HTTP sécurisés** : `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection`.
 
@@ -147,8 +166,9 @@ $$\text{Score} = 500 + \left(500 \times \left(1 - \frac{\text{Temps de réponse}
 
 ```
 blind-test/
-├── package.json               # Dépendances du projet (Express, Socket.IO, QRCode, Cors)
+├── package.json               # Dépendances (Express, Socket.IO, QRCode) et script `npm test`
 ├── README.md                  # Documentation du projet
+├── .github/workflows/tests.yml # Intégration continue : tests sur Node 22 et 24
 ├── data/
 │   ├── .gitkeep               # Structure de répertoire suivie par Git
 │   └── accounts.json          # Stockage local des comptes (ignoré par Git)
@@ -165,10 +185,14 @@ blind-test/
 │   │   └── gamingCatalog.js   # Catalogue des musiques de jeux vidéo
 │   ├── middleware/
 │   │   └── rateLimiter.js     # Limiteur de débit à fenêtre glissante anti force-brute
+│   ├── utils/
+│   │   ├── clientIp.js        # IP du client (prise en compte de TRUST_PROXY)
+│   │   └── sanitize.js        # Validation des avatars
 │   └── services/
-│       ├── deezerService.js   # Client Deezer API avec mise en cache et filtrage audio
-│       ├── roomManager.js     # Gestion des salons, reconnexions, manches et scores
-│       └── accountManager.js  # Gestion des comptes, PBKDF2, sessions et progression XP
+│       ├── deezerService.js   # Client Deezer API : cache, Mix, recherche de playlists
+│       ├── gameContent.js     # Catégories, difficultés et construction des choix de réponse
+│       ├── roomManager.js     # Gestion des salons, reconnexions, manches, scores et récap
+│       └── accountManager.js  # Comptes (scrypt), sessions, progression XP et classement
 ├── public/
 │   ├── logo.svg               # Logo vectoriel Melovix
 │   ├── css/
@@ -179,25 +203,43 @@ blind-test/
 │   │   ├── player.js          # Logique manette mobile (QCM, selfies/filtres, boîte à sons)
 │   │   ├── icons.js           # Bibliothèque d'icônes et avatars SVG
 │   │   ├── score-chart.js     # Graphique d'évolution des scores
+│   │   ├── recap.js           # Récapitulatif des morceaux de fin de partie
+│   │   ├── leaderboard.js     # Fenêtre du classement global
+│   │   ├── a11y.js            # Accessibilité clavier des éléments cliquables
 │   │   ├── cursor.js          # Curseur néon personnalisé avec traînée sur canvas
 │   │   └── wakelock.js        # Anti-veille écran (Screen Wake Lock API)
 │   ├── host.html              # Vue grand écran hôte
 │   └── index.html             # Vue joueur smartphone
 └── tests/
-    ├── test-accounts.js       # Test unitaire et d'intégration des comptes et niveaux
+    ├── run-all.js             # Lance tous les tests (port et données isolés par test)
+    ├── test-accounts.js       # Comptes, niveaux, sessions et migration des anciens jetons
     ├── test-security.js       # Banc d'audit de sécurité (RGPD, Git, rate limit, DoS, XSS)
     ├── test-game.js           # Simulation automatique d'une partie multijoueur
     ├── test-disney.js         # Test automatique du mode Disney
     ├── test-anime.js          # Test automatique du mode Animés
     ├── test-rap.js            # Test automatique du mode Rap Français
-    └── test-new-features.js   # Tests des modes Équipes, Survie et distinctions
+    ├── test-new-features.js   # Tests des modes Équipes, Survie et distinctions
+    ├── test-difficulty.js     # Niveaux de difficulté
+    ├── test-mix.js            # Thème Mix Surprise
+    ├── test-midjoin.js        # Arrivée en cours de partie
+    ├── test-recap.js          # Récapitulatif de fin de partie
+    ├── test-playlist-search.js # Recherche de playlists Deezer
+    └── test-leaderboard.js    # Classement global
 ```
 
 ---
 
 ## 🧪 Tests Automatisés
 
-Vous pouvez exécuter les suites de tests à tout moment :
+Lancer toute la suite (chaque test utilise son propre port et un dossier de données jetable : vos vrais comptes ne sont jamais touchés) :
+
+```bash
+npm test
+```
+
+Les tests sont aussi exécutés automatiquement par GitHub Actions à chaque push et pull request. Certains interrogent l'API Deezer et ont donc besoin d'Internet.
+
+Ou un test précis :
 
 ```bash
 # Tester le système de comptes, XP et succès
