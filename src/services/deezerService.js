@@ -270,6 +270,47 @@ async function fetchMixTracks() {
   return tracks;
 }
 
+const playlistSearchCache = new Map();
+const SEARCH_CACHE_TTL_MS = 1000 * 60 * 5;
+
+// Recherche de playlists publiques Deezer par mots-clés (pour l'écran hôte).
+async function searchPlaylists(query) {
+  const q = String(query || '').trim();
+  if (q.length < 2 || q.length > 80) {
+    throw new Error('La recherche doit contenir entre 2 et 80 caractères');
+  }
+  const key = q.toLowerCase();
+  const cached = playlistSearchCache.get(key);
+  if (cached && Date.now() - cached.timestamp < SEARCH_CACHE_TTL_MS) {
+    return cached.results;
+  }
+
+  const response = await fetch(`https://api.deezer.com/search/playlist?q=${encodeURIComponent(q)}&limit=12`);
+  if (!response.ok) {
+    throw new Error(`Erreur Deezer API (${response.status})`);
+  }
+  const data = await response.json();
+  if (data.error) {
+    throw new Error(data.error.message || 'Recherche Deezer impossible');
+  }
+
+  const results = (Array.isArray(data.data) ? data.data : [])
+    .filter(p => p && p.id && p.nb_tracks >= 4)
+    .map(p => ({
+      id: String(p.id),
+      title: String(p.title || 'Sans titre').slice(0, 120),
+      nbTracks: Number(p.nb_tracks) || 0,
+      picture: typeof p.picture_medium === 'string' && p.picture_medium.startsWith('https://') ? p.picture_medium : null,
+      owner: p.user && p.user.name ? String(p.user.name).slice(0, 60) : null
+    }));
+
+  playlistSearchCache.set(key, { results, timestamp: Date.now() });
+  if (playlistSearchCache.size > 200) {
+    playlistSearchCache.delete(playlistSearchCache.keys().next().value);
+  }
+  return results;
+}
+
 // Pochette connue grâce à un appel précédent à getFreshTrackPreview (utile pour les catalogues
 // Disney, animés… qui n'ont pas de pochette enregistrée).
 function getCachedTrackCover(trackId) {
@@ -333,6 +374,7 @@ module.exports = {
   fetchRockTracks,
   getFreshTrackPreview,
   getCachedTrackCover,
+  searchPlaylists,
   parsePlaylistId,
   getTracksForTheme,
   cleanTitle

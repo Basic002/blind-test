@@ -129,6 +129,14 @@
             <div id="themes-grid" class="themes-grid"></div>
 
             <div id="custom-playlist-box" style="margin-top: 1.25rem; display: none;">
+              <form id="playlist-search-form" class="playlist-search-form" role="search">
+                <label for="playlist-search-input" class="visually-hidden">Rechercher une playlist Deezer</label>
+                <input type="search" id="playlist-search-input" class="form-input" placeholder="Rechercher une playlist Deezer (ex : rap 2010, Queen, Noël...)" autocomplete="off" maxlength="80">
+                <button type="submit" class="btn btn-secondary" id="playlist-search-btn">Rechercher</button>
+              </form>
+              <p id="playlist-search-status" class="playlist-search-status" aria-live="polite"></p>
+              <div id="playlist-search-results" class="playlist-search-results" role="list"></div>
+              <label for="custom-playlist-input" class="playlist-manual-label">Ou collez directement un lien / identifiant :</label>
               <input type="text" id="custom-playlist-input" class="form-input" placeholder="Coller une URL ou ID de playlist Deezer publique (ex: 7548451242)">
             </div>
           </div>

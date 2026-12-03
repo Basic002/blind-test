@@ -1479,7 +1479,7 @@ function renderThemes(themes, activeThemeId) {
       const customBox = document.getElementById('custom-playlist-box');
       if (theme.id === 'custom') {
         customBox.style.display = 'block';
-        document.getElementById('custom-playlist-input').focus();
+        document.getElementById('playlist-search-input').focus();
       } else {
         customBox.style.display = 'none';
       }
@@ -1512,7 +1512,82 @@ function sendSettingsUpdate() {
 document.getElementById('rounds-select').addEventListener('change', sendSettingsUpdate);
 document.getElementById('duration-select').addEventListener('change', sendSettingsUpdate);
 document.getElementById('difficulty-select').addEventListener('change', sendSettingsUpdate);
-document.getElementById('custom-playlist-input').addEventListener('input', sendSettingsUpdate);
+document.getElementById('custom-playlist-input').addEventListener('input', () => {
+  highlightSelectedPlaylist();
+  sendSettingsUpdate();
+});
+
+// Recherche de playlists Deezer : les résultats remplissent le champ « playlist personnalisée ».
+const playlistSearchForm = document.getElementById('playlist-search-form');
+const playlistSearchInput = document.getElementById('playlist-search-input');
+const playlistSearchStatus = document.getElementById('playlist-search-status');
+const playlistSearchResults = document.getElementById('playlist-search-results');
+let playlistSearchTimer = null;
+let playlistSearchSeq = 0;
+
+function highlightSelectedPlaylist() {
+  const current = document.getElementById('custom-playlist-input').value.trim();
+  playlistSearchResults.querySelectorAll('.playlist-result').forEach(btn => {
+    const selected = btn.dataset.playlistId === current;
+    btn.classList.toggle('selected', selected);
+    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  });
+}
+
+async function runPlaylistSearch() {
+  const query = playlistSearchInput.value.trim();
+  if (query.length < 2) {
+    playlistSearchStatus.textContent = query.length ? 'Tape au moins 2 caractères.' : '';
+    playlistSearchResults.innerHTML = '';
+    return;
+  }
+  const seq = ++playlistSearchSeq;
+  playlistSearchStatus.textContent = 'Recherche en cours...';
+  try {
+    const res = await fetch(`/api/deezer/search-playlists?q=${encodeURIComponent(query)}`);
+    const data = await res.json();
+    if (seq !== playlistSearchSeq) return;
+    if (!res.ok) throw new Error(data.error || 'Recherche impossible');
+    const results = data.results || [];
+    playlistSearchStatus.textContent = results.length
+      ? `${results.length} playlist${results.length > 1 ? 's' : ''} trouvée${results.length > 1 ? 's' : ''}`
+      : 'Aucune playlist trouvée.';
+    playlistSearchResults.innerHTML = results.map(p => `
+      <button type="button" class="playlist-result" role="listitem" data-playlist-id="${escapeHtml(p.id)}" aria-pressed="false">
+        ${p.picture ? `<img src="${escapeHtml(p.picture)}" alt="" loading="lazy">` : '<span class="playlist-result-placeholder" aria-hidden="true">♪</span>'}
+        <span class="playlist-result-text">
+          <span class="playlist-result-title">${escapeHtml(p.title)}</span>
+          <span class="playlist-result-meta">${p.nbTracks} titres${p.owner ? ` · ${escapeHtml(p.owner)}` : ''}</span>
+        </span>
+      </button>
+    `).join('');
+    playlistSearchResults.querySelectorAll('.playlist-result').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.getElementById('custom-playlist-input').value = btn.dataset.playlistId;
+        highlightSelectedPlaylist();
+        sendSettingsUpdate();
+        const title = btn.querySelector('.playlist-result-title');
+        playlistSearchStatus.textContent = `Playlist choisie : ${title ? title.textContent : btn.dataset.playlistId}`;
+      });
+    });
+    highlightSelectedPlaylist();
+  } catch (err) {
+    if (seq !== playlistSearchSeq) return;
+    playlistSearchStatus.textContent = err.message || 'Recherche impossible.';
+    playlistSearchResults.innerHTML = '';
+  }
+}
+
+playlistSearchForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  clearTimeout(playlistSearchTimer);
+  runPlaylistSearch();
+});
+
+playlistSearchInput.addEventListener('input', () => {
+  clearTimeout(playlistSearchTimer);
+  playlistSearchTimer = setTimeout(runPlaylistSearch, 450);
+});
 
 socket.on('player_joined', (data) => {
   currentPlayers = data.players;

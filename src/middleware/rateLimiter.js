@@ -73,8 +73,16 @@ const registerLimiter = new SimpleRateLimiter(
   'Trop de créations de compte récentes depuis cette adresse. Veuillez patienter 10 minutes.'
 );
 
+// Recherche de playlists : évite de surcharger l'API Deezer depuis un même appareil.
+const searchLimiter = new SimpleRateLimiter(
+  60 * 1000,
+  30,
+  'Trop de recherches, patiente quelques secondes.'
+);
+
 module.exports = {
   SimpleRateLimiter,
   authLimiter,
-  registerLimiter
+  registerLimiter,
+  searchLimiter
 };

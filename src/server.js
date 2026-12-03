@@ -10,8 +10,8 @@ const { ACHIEVEMENTS } = require('./config/achievements');
 const { LEVELS } = require('./config/levels');
 const RoomManager = require('./services/roomManager');
 const accountManager = require('./services/accountManager');
-const { authLimiter, registerLimiter } = require('./middleware/rateLimiter');
-const { getFreshTrackPreview } = require('./services/deezerService');
+const { authLimiter, registerLimiter, searchLimiter } = require('./middleware/rateLimiter');
+const { getFreshTrackPreview, searchPlaylists } = require('./services/deezerService');
 const { getClientIp, TRUST_PROXY } = require('./utils/clientIp');
 
 const app = express();
@@ -172,6 +172,16 @@ app.get('/api/audio-preview/:trackId', async (req, res) => {
     }
   } catch (err) {
     res.status(500).send('Erreur lors de la récupération de l\'extrait audio');
+  }
+});
+
+app.get('/api/deezer/search-playlists', searchLimiter.middleware(), async (req, res) => {
+  try {
+    const query = typeof req.query.q === 'string' ? req.query.q : '';
+    const results = await searchPlaylists(query);
+    res.json({ results });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Recherche impossible' });
   }
 });
 
