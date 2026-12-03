@@ -319,9 +319,12 @@ io.on('connection', (socket) => {
     } catch (err) {}
   });
 
-  socket.on('join_room', ({ roomCode, nickname, avatar, userId }) => {
+  socket.on('join_room', (payload) => {
     try {
-      const { room, player } = roomManager.joinRoom(roomCode, socket.id, nickname, avatar, userId);
+      const { roomCode, nickname, avatar, token } = payload || {};
+      // Le compte est identifié par son jeton de session, jamais par un userId envoyé par le client.
+      const account = token ? accountManager.getUserByToken(token) : null;
+      const { room, player } = roomManager.joinRoom(roomCode, socket.id, nickname, avatar, account ? account.id : null);
       socket.join(room.code);
 
       socket.emit('join_success', {

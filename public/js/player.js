@@ -1506,7 +1506,7 @@ btnJoin.addEventListener('click', () => {
     roomCode,
     nickname,
     avatar,
-    userId: currentUser ? currentUser.id : null
+    token: currentUser ? authToken : null
   });
 });
 

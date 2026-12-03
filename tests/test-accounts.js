@@ -155,7 +155,7 @@ async function runAccountTests() {
     roomCode: roomData.roomCode,
     nickname: testUserNick,
     avatar: '⚡',
-    userId: regResult.user.id
+    token: regResult.token
   });
 
   const [joinSuccessData, hostPlayerJoined] = await Promise.all([
@@ -169,6 +169,17 @@ async function runAccountTests() {
   if (hostPlayerJoined.player.level < 2) {
     throw new Error('Le niveau du joueur n\'a pas été correctement transmis à l\'écran hôte !');
   }
+
+  // Un autre joueur qui envoie seulement le userId (sans jeton) ne doit pas être rattaché au compte.
+  const intruder = io(baseUrl);
+  await new Promise(r => intruder.on('connect', r));
+  intruder.emit('join_room', { roomCode: roomData.roomCode, nickname: 'Usurpateur', avatar: 'fox', userId: regResult.user.id });
+  const intruderJoin = await new Promise(r => intruder.on('join_success', r));
+  if (intruderJoin.player.userId) {
+    throw new Error('Un joueur sans jeton a pu se rattacher au compte d\'un autre !');
+  }
+  intruder.disconnect();
+  console.log('   ✅ Impossible de rejoindre au nom d\'un autre compte sans son jeton.');
 
   const profileData = await new Promise(r => {
     p1.emit('get_profile', { userId: regResult.user.id });
