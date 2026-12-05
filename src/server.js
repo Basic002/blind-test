@@ -165,10 +165,19 @@ app.post('/api/auth/avatar', (req, res) => {
   }
 });
 
+// Le classement trie tous les comptes : il est recalculé au plus une fois toutes les 15 s
+// par critère de tri, pour qu'un client en boucle ne puisse pas occuper le serveur.
+const LEADERBOARD_SORTS = ['xp', 'wins', 'points', 'accuracy'];
+const leaderboardCache = new Map();
 app.get('/api/leaderboard', (req, res) => {
-  const sort = typeof req.query.sort === 'string' ? req.query.sort : 'xp';
+  const sort = LEADERBOARD_SORTS.includes(req.query.sort) ? req.query.sort : 'xp';
+  let cached = leaderboardCache.get(sort);
+  if (!cached || Date.now() - cached.at > 15000) {
+    cached = { at: Date.now(), players: accountManager.getLeaderboard(sort, 20) };
+    leaderboardCache.set(sort, cached);
+  }
   res.setHeader('Cache-Control', 'public, max-age=15');
-  res.json({ sort, players: accountManager.getLeaderboard(sort, 20) });
+  res.json({ sort, players: cached.players });
 });
 
 

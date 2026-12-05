@@ -69,7 +69,7 @@ class AccountManager {
   initStorage() {
     try {
       if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
+        fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
       }
 
       if (fs.existsSync(ACCOUNTS_FILE)) {
@@ -106,7 +106,7 @@ class AccountManager {
           }
         }
       } else {
-        fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify([], null, 2), 'utf8');
+        fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify([], null, 2), { encoding: 'utf8', mode: 0o600 });
       }
     } catch (err) {
       console.error('Erreur initialisation stockage comptes:', err);
@@ -138,10 +138,10 @@ class AccountManager {
     this.dirty = false;
     const tmpFile = `${ACCOUNTS_FILE}.tmp`;
     try {
-      await fs.promises.mkdir(DATA_DIR, { recursive: true });
+      await fs.promises.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
       // Écriture dans un fichier temporaire puis renommage : un arrêt brutal
       // ne peut jamais laisser un accounts.json à moitié écrit.
-      await fs.promises.writeFile(tmpFile, this.serializeAccounts(), 'utf8');
+      await fs.promises.writeFile(tmpFile, this.serializeAccounts(), { encoding: 'utf8', mode: 0o600 });
       await fs.promises.rename(tmpFile, ACCOUNTS_FILE);
     } catch (err) {
       this.dirty = true;
@@ -160,8 +160,8 @@ class AccountManager {
     if (!this.dirty) return;
     const tmpFile = `${ACCOUNTS_FILE}.tmp`;
     try {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(tmpFile, this.serializeAccounts(), 'utf8');
+      fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(tmpFile, this.serializeAccounts(), { encoding: 'utf8', mode: 0o600 });
       fs.renameSync(tmpFile, ACCOUNTS_FILE);
       this.dirty = false;
     } catch (err) {
