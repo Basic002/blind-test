@@ -12,5 +12,8 @@ data/*
 *.pem
 *.key
 *.cert
+# Réglages locaux de Claude Code (chemins de la machine, permissions personnelles)
+.claude/launch.json
+.claude/settings.local.json
 
 
