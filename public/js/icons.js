@@ -231,6 +231,18 @@ const EMOJI_TO_ICON = {
   '📶': 'wifi'
 };
 
+// Recherche sûre : seules les propriétés propres sont prises en compte. Sans cela, un avatar
+// « __proto__ » ou « constructor » renvoyait une propriété héritée et faisait planter l'affichage.
+function ownIcon(key) {
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(APP_ICONS, key) && typeof APP_ICONS[key] === 'function'
+    ? APP_ICONS[key]
+    : null;
+}
+
+function mappedIcon(key) {
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(EMOJI_TO_ICON, key) ? ownIcon(EMOJI_TO_ICON[key]) : null;
+}
+
 function renderIcon(nameOrEmoji, options = {}) {
   const size = options.size || 24;
   const className = options.className || '';
@@ -241,18 +253,17 @@ function renderIcon(nameOrEmoji, options = {}) {
   }
 
   const cleanKey = String(nameOrEmoji).trim();
-  if (APP_ICONS[cleanKey]) {
-    return APP_ICONS[cleanKey](size, className, style);
+  if (ownIcon(cleanKey)) {
+    return ownIcon(cleanKey)(size, className, style);
   }
 
-  const mappedKey = EMOJI_TO_ICON[cleanKey];
-  if (mappedKey && APP_ICONS[mappedKey]) {
-    return APP_ICONS[mappedKey](size, className, style);
+  if (mappedIcon(cleanKey)) {
+    return mappedIcon(cleanKey)(size, className, style);
   }
 
   for (const [emoji, iconKey] of Object.entries(EMOJI_TO_ICON)) {
     if (cleanKey.includes(emoji)) {
-      return APP_ICONS[iconKey](size, className, style);
+      if (ownIcon(iconKey)) return ownIcon(iconKey)(size, className, style);
     }
   }
 
@@ -265,18 +276,17 @@ function renderAvatar(avatarKeyOrEmoji, size = 32, className = '', style = '') {
   }
 
   const cleanKey = String(avatarKeyOrEmoji).trim();
-  if (cleanKey.startsWith('data:image/') || cleanKey.startsWith('http://') || cleanKey.startsWith('https://') || cleanKey.startsWith('blob:')) {
-    const escaped = cleanKey.replace(/"/g, '&quot;');
-    return `<img src="${escaped}" alt="avatar" class="avatar-photo ${className}" style="width:${size}px;height:${size}px;min-width:${size}px;min-height:${size}px;border-radius:50%;object-fit:cover;display:inline-block;vertical-align:middle;box-shadow:0 2px 8px rgba(0,0,0,0.3);border:2px solid rgba(255,255,255,0.3);${style}" />`;
+  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(cleanKey) || cleanKey.startsWith('blob:')) {
+    const escaped = cleanKey.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    return `<img src="${escaped}" alt="avatar" referrerpolicy="no-referrer" class="avatar-photo ${className}" style="width:${size}px;height:${size}px;min-width:${size}px;min-height:${size}px;border-radius:50%;object-fit:cover;display:inline-block;vertical-align:middle;box-shadow:0 2px 8px rgba(0,0,0,0.3);border:2px solid rgba(255,255,255,0.3);${style}" />`;
   }
 
-  if (APP_ICONS[cleanKey]) {
-    return APP_ICONS[cleanKey](size, className, style);
+  if (ownIcon(cleanKey)) {
+    return ownIcon(cleanKey)(size, className, style);
   }
 
-  const mappedKey = EMOJI_TO_ICON[cleanKey];
-  if (mappedKey && APP_ICONS[mappedKey]) {
-    return APP_ICONS[mappedKey](size, className, style);
+  if (mappedIcon(cleanKey)) {
+    return mappedIcon(cleanKey)(size, className, style);
   }
 
   return APP_ICONS.fox(size, className, style);
@@ -288,13 +298,12 @@ function renderThemeIcon(themeIdOrIcon, size = 36, className = '', style = '') {
   }
 
   const cleanKey = String(themeIdOrIcon).trim();
-  if (APP_ICONS[cleanKey]) {
-    return APP_ICONS[cleanKey](size, className, style);
+  if (ownIcon(cleanKey)) {
+    return ownIcon(cleanKey)(size, className, style);
   }
 
-  const mappedKey = EMOJI_TO_ICON[cleanKey];
-  if (mappedKey && APP_ICONS[mappedKey]) {
-    return APP_ICONS[mappedKey](size, className, style);
+  if (mappedIcon(cleanKey)) {
+    return mappedIcon(cleanKey)(size, className, style);
   }
 
   return APP_ICONS.music(size, className, style);
