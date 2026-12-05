@@ -16,6 +16,17 @@ let cachedSeriesData = null;
 let cachedGamingData = null;
 const multiPlaylistCache = new Map();
 
+// Caches bornés : au-delà de la limite, l'entrée la plus ancienne est supprimée
+// (une Map garde l'ordre d'insertion). Sans borne, des identifiants envoyés en boucle
+// feraient grossir la mémoire du serveur indéfiniment.
+const CACHE_LIMITS = new Map([[playlistCache, 200], [trackPreviewCache, 5000], [multiPlaylistCache, 50]]);
+function setBounded(cache, key, value) {
+  cache.delete(key);
+  cache.set(key, value);
+  const max = CACHE_LIMITS.get(cache) || 500;
+  while (cache.size > max) cache.delete(cache.keys().next().value);
+}
+
 function cleanTitle(rawTitle) {
   if (!rawTitle) return '';
   return rawTitle
@@ -69,7 +80,7 @@ async function fetchPlaylistTracks(playlistId) {
     timestamp: Date.now()
   };
 
-  playlistCache.set(playlistId, result);
+  setBounded(playlistCache, playlistId, result);
   return result;
 }
 
@@ -198,7 +209,7 @@ async function fetchMergedPlaylists(cacheKey, playlistIds, errorMessage) {
     throw new Error(errorMessage);
   }
 
-  multiPlaylistCache.set(cacheKey, { tracks, timestamp: Date.now() });
+  setBounded(multiPlaylistCache, cacheKey, { tracks, timestamp: Date.now() });
   return tracks;
 }
 
@@ -238,7 +249,7 @@ async function getFreshTrackPreview(trackId) {
     const data = await res.json();
     if (!data.preview) return null;
 
-    trackPreviewCache.set(strId, {
+    setBounded(trackPreviewCache, strId, {
       url: data.preview,
       cover: data.album ? (data.album.cover_big || data.album.cover_medium || null) : null,
       expiresAt: Date.now() + 1000 * 60 * 8
