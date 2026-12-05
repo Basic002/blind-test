@@ -435,6 +435,13 @@ class RoomManager {
     if (userId && typeof userId === 'string') {
       const user = accountManager.getUserById(userId);
       if (user) {
+        // Un compte ne joue qu'une fois par salon : plusieurs manettes sur le même compte
+        // lui donneraient plusieurs places au classement (et autant d'XP).
+        for (const other of room.players.values()) {
+          if (other.userId === user.id && other.connected !== false) {
+            throw new Error('Ce compte joue déjà dans ce salon.');
+          }
+        }
         registeredUserId = user.id;
         userLevel = user.progression.level;
         userTitle = user.progression.title;

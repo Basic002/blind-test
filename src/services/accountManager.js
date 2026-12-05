@@ -467,17 +467,22 @@ class AccountManager {
     user.stats.gamesPlayed = (user.stats.gamesPlayed || 0) + 1;
     user.stats.totalPoints = (user.stats.totalPoints || 0) + (score || 0);
 
-    if (rank === 1) {
+    // Victoire, podium et bonus de classement n'ont de sens que face à d'autres joueurs :
+    // une partie jouée seul ne doit pas gonfler les victoires ni l'XP du classement global.
+    const competitive = (Number(totalPlayers) || 0) >= 2;
+    if (competitive && rank === 1) {
       user.stats.gamesWon = (user.stats.gamesWon || 0) + 1;
     }
-    if (rank <= 3) {
+    if (competitive && rank <= 3) {
       user.stats.podiums = (user.stats.podiums || 0) + 1;
     }
 
     let endXp = 50;
-    if (rank === 1) endXp += 250;
-    else if (rank === 2) endXp += 150;
-    else if (rank === 3) endXp += 80;
+    if (competitive) {
+      if (rank === 1) endXp += 250;
+      else if (rank === 2) endXp += 150;
+      else if (rank === 3) endXp += 80;
+    }
 
     endXp += Math.floor((score || 0) / 1000) * 10;
 
