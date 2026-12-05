@@ -61,11 +61,33 @@ function normalizePublicUrl(raw) {
 const PUBLIC_URL = normalizePublicUrl(process.env.PUBLIC_URL);
 const baseUrl = PUBLIC_URL || `http://${localIp}:${PORT}`;
 
+// Politique de sécurité du contenu : seuls les scripts servis par ce serveur s'exécutent
+// (aucun script en ligne ni CDN). Une injection HTML future ne pourrait donc pas lancer de
+// JavaScript ni voler le jeton de session. Les styles en ligne restent permis (attributs style).
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' data: blob: https://*.dzcdn.net",
+  "connect-src 'self' ws: wss:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'"
+].join('; ');
+
 app.use((req, res, next) => {
+  res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
+  // Filtre XSS des anciens navigateurs : obsolète et lui-même source de failles, on le désactive.
+  res.setHeader('X-XSS-Protection', '0');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
   next();
 });
 
@@ -74,6 +96,10 @@ const jsonSmall = express.json({ limit: '10kb' });
 const jsonAvatar = express.json({ limit: '200kb' });
 app.use((req, res, next) => (req.path === '/api/auth/avatar' ? jsonAvatar : jsonSmall)(req, res, next));
 app.use(express.static(path.join(__dirname, '../public')));
+// Confettis servis localement (paquet npm) plutôt que depuis un CDN tiers sans contrôle d'intégrité.
+app.get('/vendor/confetti.js', (req, res) => {
+  res.sendFile(require.resolve('canvas-confetti/dist/confetti.browser.js'));
+});
 
 app.get('/api/themes', (req, res) => {
   res.json({ themes: THEMES });
