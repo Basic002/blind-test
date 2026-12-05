@@ -376,6 +376,25 @@ class AccountManager {
     return this.sanitizeUser(user);
   }
 
+  // Déconnexion : le jeton est révoqué côté serveur (un jeton volé ne reste pas valable
+  // 30 jours après une déconnexion). allDevices révoque toutes les sessions du compte.
+  revokeToken(token, { allDevices = false } = {}) {
+    if (!token || typeof token !== 'string' || token.length !== 48) return false;
+    const hash = hashToken(token);
+    const session = this.sessions.get(hash);
+    if (!session) return false;
+    const user = this.accounts.get(session.userId);
+    const revoked = allDevices && user && Array.isArray(user.sessions)
+      ? user.sessions.map(sess => sess.hash)
+      : [hash];
+    for (const h of revoked) this.sessions.delete(h);
+    if (user && Array.isArray(user.sessions)) {
+      user.sessions = user.sessions.filter(sess => !revoked.includes(sess.hash));
+      this.saveStorage();
+    }
+    return true;
+  }
+
   getUserById(userId) {
     if (!userId || typeof userId !== 'string') return null;
     const user = this.accounts.get(userId);

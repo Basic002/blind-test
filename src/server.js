@@ -103,19 +103,32 @@ app.post('/api/auth/login', authLimiter.middleware('login'), async (req, res) =>
   }
 });
 
-app.get('/api/auth/me', (req, res) => {
+// Compte authentifié par le jeton de session (en-tête Authorization: Bearer ... uniquement :
+// un jeton dans l'URL finirait dans les journaux et l'historique du navigateur).
+function getBearerToken(req) {
   const authHeader = req.headers.authorization;
-  const token = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : req.query.token;
-  const user = accountManager.getUserByToken(token);
+  return typeof authHeader === 'string' ? authHeader.replace(/^Bearer\s+/i, '') : null;
+}
+
+function getAuthUser(req) {
+  return accountManager.getUserByToken(getBearerToken(req));
+}
+
+app.post('/api/auth/logout', (req, res) => {
+  const allDevices = Boolean(req.body && req.body.allDevices === true);
+  accountManager.revokeToken(getBearerToken(req), { allDevices });
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/me', (req, res) => {
+  const user = getAuthUser(req);
   if (!user) return res.status(401).json({ error: 'Non authentifié' });
   res.json({ user });
 });
 
 app.post('/api/auth/avatar', (req, res) => {
   try {
-    const authHeader = req.headers.authorization;
-    const token = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : req.query.token;
-    const user = accountManager.getUserByToken(token);
+    const user = getAuthUser(req);
     if (!user) return res.status(401).json({ error: 'Non authentifié' });
     const { avatar } = req.body || {};
     const updatedUser = accountManager.updateAvatar(user.id, avatar);
@@ -132,12 +145,6 @@ app.get('/api/leaderboard', (req, res) => {
   res.json({ sort, players: accountManager.getLeaderboard(sort, 20) });
 });
 
-// Compte authentifié par le jeton de session (en-tête Authorization: Bearer ...).
-function getAuthUser(req) {
-  const authHeader = req.headers.authorization;
-  const token = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : null;
-  return accountManager.getUserByToken(token);
-}
 
 app.get('/api/friends', (req, res) => {
   const user = getAuthUser(req);

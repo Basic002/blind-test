@@ -90,6 +90,19 @@ async function run() {
     'Après retrait, le rival devient celui qui talonne');
   console.log('✅ Retrait d\'un ami');
 
+  // Déconnexion : le jeton est révoqué côté serveur et le jeton dans l'URL n'est plus accepté.
+  const viaQuery = await request('GET', `http://localhost:${PORT}/api/auth/me?token=${behind.token}`);
+  assert(viaQuery.status === 401, 'Le jeton ne doit plus être accepté dans l\'URL');
+  const logout = await request('POST', `http://localhost:${PORT}/api/auth/logout`, { token: me.token });
+  assert(logout.status === 200, 'La déconnexion doit réussir');
+  const afterLogout = await request('GET', base, { token: me.token });
+  assert(afterLogout.status === 401, 'Après déconnexion, le jeton doit être refusé');
+  const second = await accountManager.login(`Derriere${suffix}`, 'secret123');
+  await request('POST', `http://localhost:${PORT}/api/auth/logout`, { token: second.token, body: { allDevices: true } });
+  const otherDevice = await request('GET', base, { token: behind.token });
+  assert(otherDevice.status === 401, '« Tous les appareils » doit révoquer les autres sessions');
+  console.log('✅ Déconnexion révoquée côté serveur (un appareil ou tous)');
+
   console.log('\n🎉 TEST DES AMIS & RIVAUX VALIDÉ !');
 }
 

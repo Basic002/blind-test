@@ -1180,6 +1180,10 @@ socket.on('auth_error', (data) => {
 });
 
 function logoutUser() {
+  // Révoque aussi la session côté serveur : le jeton ne doit plus servir après la déconnexion.
+  if (authToken) {
+    fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${authToken}` } }).catch(() => {});
+  }
   localStorage.removeItem('blindtest_token');
   authToken = null;
   applyUserState(null);
