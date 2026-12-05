@@ -319,7 +319,7 @@ class RoomManager {
   }
 
   getRoom(roomCode) {
-    if (!roomCode) return null;
+    if (typeof roomCode !== 'string' || !roomCode) return null;
     return this.rooms.get(roomCode.toUpperCase().trim());
   }
 
@@ -688,8 +688,9 @@ class RoomManager {
   updateSettings(roomCode, settings) {
     const room = this.getRoom(roomCode);
     if (!room || room.status !== 'lobby') return;
+    if (!settings || typeof settings !== 'object') return;
 
-    if (settings.gameMode && ['classic', 'survival', 'teams'].includes(settings.gameMode)) {
+    if (settings.gameMode &&['classic', 'survival', 'teams'].includes(settings.gameMode)) {
       room.settings.gameMode = settings.gameMode;
       if (settings.gameMode === 'teams') {
         const activeIds = this.getActiveTeamIds(room);

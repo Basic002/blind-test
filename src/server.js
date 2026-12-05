@@ -268,7 +268,20 @@ function hostlessInfo(room) {
 }
 
 io.on('connection', (socket) => {
-  socket.on('create_room', async () => {
+  // Filet de sécurité : une charge invalide (null, nombre, tableau...) ou une erreur imprévue
+  // dans un gestionnaire ne doit jamais arrêter le serveur. Socket.IO appelle les gestionnaires
+  // hors de tout try/catch : une exception non rattrapée tuerait le processus Node.
+  const on = (event, handler) => {
+    socket.on(event, async (...args) => {
+      try {
+        await handler(...args);
+      } catch (err) {
+        console.error(`Erreur dans le gestionnaire « ${event} » :`, err);
+      }
+    });
+  };
+
+  on('create_room', async () => {
     try {
       const room = roomManager.createRoom(socket.id);
       socket.join(room.code);
@@ -297,7 +310,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('update_settings', (settings) => {
+  on('update_settings', (settings) => {
     try {
       const room = roomManager.getRoomBySocket(socket.id);
       if (room && roomManager.canControlRoom(room, socket.id)) {
@@ -313,7 +326,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('auth_register', async (data) => {
+  on('auth_register', async (data) => {
     try {
       const clientIp = getClientIp(socket.handshake.headers, socket.handshake.address);
       const rateCheck = registerLimiter.isAllowed(`socket:register:${clientIp}`);
@@ -328,7 +341,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('auth_login', async (data) => {
+  on('auth_login', async (data) => {
     try {
       const clientIp = getClientIp(socket.handshake.headers, socket.handshake.address);
       const rateCheck = authLimiter.isAllowed(`socket:login:${clientIp}`);
@@ -343,7 +356,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('auth_verify_token', (data) => {
+  on('auth_verify_token', (data) => {
     try {
       const token = data?.token;
       const user = accountManager.getUserByToken(token);
@@ -357,7 +370,9 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('get_profile', ({ userId }) => {
+  on('get_profile', (payload) => {
+    const userId = payload && typeof payload.userId === 'string' ? payload.userId : null;
+    if (!userId) return;
     try {
       const user = accountManager.getUserById(userId);
       if (user) {
@@ -369,7 +384,8 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('change_avatar', ({ avatar }) => {
+  on('change_avatar', (payload) => {
+    const avatar = payload && payload.avatar;
     try {
       if (!avatar) return;
       const res = roomManager.updatePlayerAvatar(socket.id, avatar);
@@ -379,7 +395,7 @@ io.on('connection', (socket) => {
     } catch (err) {}
   });
 
-  socket.on('update_account_avatar', (payload) => {
+  on('update_account_avatar', (payload) => {
     try {
       const { avatar, token } = payload || {};
       if (!avatar) return;
@@ -393,7 +409,7 @@ io.on('connection', (socket) => {
     } catch (err) {}
   });
 
-  socket.on('join_room', (payload) => {
+  on('join_room', (payload) => {
     try {
       const { roomCode, nickname, avatar, token } = payload || {};
       // Le compte est identifié par son jeton de session, jamais par un userId envoyé par le client.
@@ -423,7 +439,7 @@ io.on('connection', (socket) => {
   });
 
   // Partie sans écran hôte : le salon est créé depuis un téléphone, qui en devient le chef.
-  socket.on('create_room_hostless', async (payload) => {
+  on('create_room_hostless', async (payload) => {
     try {
       const clientIp = getClientIp(socket.handshake.headers, socket.handshake.address);
       const rateCheck = searchLimiter.isAllowed(`socket:hostless:${clientIp}`);
@@ -452,7 +468,8 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('rejoin_room', ({ roomCode, reconnectToken }) => {
+  on('rejoin_room', (payload) => {
+    const { roomCode, reconnectToken } = payload || {};
     try {
       const { room, player, roundData } = roomManager.rejoinRoom(roomCode, socket.id, reconnectToken);
       socket.join(room.code);
@@ -473,7 +490,8 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('select_team', ({ teamId }) => {
+  on('select_team', (payload) => {
+    const teamId = payload && payload.teamId;
     try {
       const room = roomManager.getRoomBySocket(socket.id);
       if (room && room.status === 'lobby') {
@@ -484,7 +502,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('balance_teams', () => {
+  on('balance_teams', () => {
     try {
       const room = roomManager.getRoomBySocket(socket.id);
       if (room && roomManager.canControlRoom(room, socket.id) && room.status === 'lobby') {
@@ -495,7 +513,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('start_game', async () => {
+  on('start_game', async () => {
     try {
       const room = roomManager.getRoomBySocket(socket.id);
       if (room && roomManager.canControlRoom(room, socket.id) && room.status === 'lobby') {
@@ -507,7 +525,8 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('submit_answer', ({ optionId, clientTimestamp }) => {
+  on('submit_answer', (payload) => {
+    const { optionId, clientTimestamp } = payload || {};
     try {
       const room = roomManager.getRoomBySocket(socket.id);
       if (room) {
@@ -518,36 +537,36 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('restart_to_lobby', () => {
+  on('restart_to_lobby', () => {
     const room = roomManager.getRoomBySocket(socket.id);
     if (room && roomManager.canControlRoom(room, socket.id)) {
       roomManager.resetRoomToLobby(room.code);
     }
   });
 
-  socket.on('skip_round', () => {
+  on('skip_round', () => {
     const room = roomManager.getRoomBySocket(socket.id);
     if (room && roomManager.canControlRoom(room, socket.id)) {
       roomManager.skipRound(room.code, socket.id);
     }
   });
 
-  socket.on('kick_player', (payload) => {
+  on('kick_player', (payload) => {
     const room = roomManager.getRoomBySocket(socket.id);
     if (room) roomManager.kickPlayer(room.code, socket.id, payload && payload.playerId);
   });
 
-  socket.on('pause_game', () => {
+  on('pause_game', () => {
     const room = roomManager.getRoomBySocket(socket.id);
     if (room) roomManager.pauseGame(room.code, socket.id);
   });
 
-  socket.on('resume_game', () => {
+  on('resume_game', () => {
     const room = roomManager.getRoomBySocket(socket.id);
     if (room) roomManager.resumeGame(room.code, socket.id);
   });
 
-  socket.on('send_emote', (payload) => {
+  on('send_emote', (payload) => {
     try {
       const emoteId = payload && typeof payload.emoteId === 'string' ? payload.emoteId.trim() : '';
       if (!emoteId) return;
@@ -578,7 +597,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('send_soundboard', (payload) => {
+  on('send_soundboard', (payload) => {
     try {
       const soundId = payload && typeof payload.soundId === 'string' ? payload.soundId.trim() : '';
       if (!soundId) return;
@@ -611,14 +630,14 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('host_quit_game', () => {
+  on('host_quit_game', () => {
     const room = roomManager.getRoomBySocket(socket.id);
     if (room && roomManager.canControlRoom(room, socket.id)) {
       roomManager.resetRoomToLobby(room.code);
     }
   });
 
-  socket.on('disconnect', () => {
+  on('disconnect', () => {
     roomManager.removeSocket(socket.id);
   });
 });
