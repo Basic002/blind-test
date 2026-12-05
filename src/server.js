@@ -18,7 +18,8 @@ const app = express();
 app.set('trust proxy', TRUST_PROXY);
 const server = http.createServer(app);
 // Pas d'en-têtes CORS : l'écran hôte et les manettes sont servis par ce même serveur.
-const io = new Server(server);
+// Messages limités à 256 Ko (un selfie fait au plus 150 Ko) au lieu de 1 Mo par défaut.
+const io = new Server(server, { maxHttpBufferSize: 256 * 1024 });
 
 const PORT = process.env.PORT || 3000;
 
@@ -245,6 +246,12 @@ app.get('/play', (req, res) => {
 
 const roomManager = new RoomManager(io);
 
+// Réactions et sons envoyés plusieurs fois par seconde : on n'y joint jamais la photo
+// (jusqu'à 150 Ko), l'écran la retrouve dans sa liste de joueurs.
+function iconAvatar(avatar) {
+  return typeof avatar === 'string' && !avatar.startsWith('data:') ? avatar : null;
+}
+
 function joinUrlFor(roomCode) {
   return `${baseUrl}/?room=${roomCode}`;
 }
@@ -274,6 +281,17 @@ io.on('connection', (socket) => {
   // dans un gestionnaire ne doit jamais arrêter le serveur. Socket.IO appelle les gestionnaires
   // hors de tout try/catch : une exception non rattrapée tuerait le processus Node.
   const socketIp = () => getClientIp(socket.handshake.headers, socket.handshake.address);
+
+  // Anti-rafale par socket pour les actions qui rediffusent la liste complète des joueurs
+  // (avec leurs photos) à tout le salon : sans limite, quelques messages par seconde
+  // suffisaient à saturer le serveur et le Wi-Fi.
+  const lastActionAt = new Map();
+  const tooSoon = (action, minIntervalMs) => {
+    const now = Date.now();
+    if (now - (lastActionAt.get(action) || 0) < minIntervalMs) return true;
+    lastActionAt.set(action, now);
+    return false;
+  };
 
   const on = (event, handler) => {
     socket.on(event, async (...args) => {
@@ -387,6 +405,7 @@ io.on('connection', (socket) => {
 
   on('change_avatar', (payload) => {
     const avatar = payload && payload.avatar;
+    if (tooSoon('avatar', 1000)) return;
     try {
       if (!avatar) return;
       const res = roomManager.updatePlayerAvatar(socket.id, avatar);
@@ -502,6 +521,7 @@ io.on('connection', (socket) => {
 
   on('select_team', (payload) => {
     const teamId = payload && payload.teamId;
+    if (tooSoon('team', 500)) return;
     try {
       const room = roomManager.getRoomBySocket(socket.id);
       if (room && room.status === 'lobby') {
@@ -598,7 +618,7 @@ io.on('connection', (socket) => {
       io.to(room.code).emit('room_emote', {
         playerId: player.id,
         nickname: player.nickname,
-        avatar: player.avatar,
+        avatar: iconAvatar(player.avatar),
         emoteId,
         timestamp: now
       });
@@ -630,7 +650,7 @@ io.on('connection', (socket) => {
         io.to(room.hostSocketId).emit('host_soundboard', {
           playerId: player.id,
           nickname: player.nickname,
-          avatar: player.avatar,
+          avatar: iconAvatar(player.avatar),
           soundId,
           timestamp: now
         });

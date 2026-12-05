@@ -2482,6 +2482,12 @@ function escapeHtml(str) {
                     .replace(/'/g, '&#039;');
 }
 
+// Les réactions n'embarquent pas les photos : on les retrouve dans la liste des joueurs.
+function knownAvatar(playerId) {
+  const p = currentPlayers.find(pl => pl.id === playerId);
+  return (p && p.avatar) || 'fox';
+}
+
 function spawnFloatingEmote(data) {
   const overlay = document.getElementById('reactions-overlay');
   if (!overlay) return;
@@ -2505,7 +2511,7 @@ function spawnFloatingEmote(data) {
   item.style.setProperty('--rot-end', `${rotEnd}deg`);
 
   const iconSvg = typeof renderIcon === 'function' ? renderIcon(emoteId, { size: 54 }) : '';
-  const avatarSvg = typeof renderAvatar === 'function' ? renderAvatar(data.avatar || 'fox', 18) : '';
+  const avatarSvg = typeof renderAvatar === 'function' ? renderAvatar(data.avatar || knownAvatar(data.playerId), 18) : '';
   const safeName = escapeHtml(String(data.nickname || 'Joueur').substring(0, 14));
 
   item.innerHTML = `
@@ -2583,7 +2589,7 @@ function spawnSoundboardOverlay(data) {
   item.style.setProperty('--rot-mid', `${rotMid}deg`);
   item.style.setProperty('--rot-end', `${rotEnd}deg`);
 
-  const avatarSvg = typeof renderAvatar === 'function' ? renderAvatar(data.avatar || 'fox', 18) : '';
+  const avatarSvg = typeof renderAvatar === 'function' ? renderAvatar(data.avatar || knownAvatar(data.playerId), 18) : '';
   const safeName = escapeHtml(String(data.nickname || 'Joueur').substring(0, 14));
 
   item.innerHTML = `
