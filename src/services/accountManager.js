@@ -599,13 +599,17 @@ class AccountManager {
   }
 
   // Résumé public d'un compte (classements, amis) : aucune donnée sensible.
-  publicSummary(u) {
+  // Résumé public d'un compte. Les selfies ne sont pas publiés dans le classement global
+  // (visible par n'importe qui) : seule l'icône par défaut y apparaît, sauf showPhoto
+  // (soi-même, ou amis qui se suivent mutuellement).
+  publicSummary(u, { showPhoto = false } = {}) {
     const levelInfo = getLevelInfo(u.progression?.xp || 0);
     const totalAnswers = u.stats?.totalAnswers || 0;
+    const isPhoto = typeof u.avatar === 'string' && u.avatar.startsWith('data:');
     return {
       id: u.id,
       username: u.username,
-      avatar: u.avatar,
+      avatar: isPhoto && !showPhoto ? 'headphones' : u.avatar,
       level: levelInfo.level,
       title: levelInfo.title,
       xp: u.progression?.xp || 0,
@@ -657,11 +661,11 @@ class AccountManager {
     }
 
     const ranking = [user, ...friendIds.map(id => this.accounts.get(id))]
-      .map(u => ({
-        ...this.publicSummary(u),
-        isMe: u.id === userId,
-        isMutual: u.id !== userId && Array.isArray(u.friends) && u.friends.includes(userId)
-      }))
+      .map(u => {
+        const isMe = u.id === userId;
+        const isMutual = !isMe && Array.isArray(u.friends) && u.friends.includes(userId);
+        return { ...this.publicSummary(u, { showPhoto: isMe || isMutual }), isMe, isMutual };
+      })
       .sort((a, b) => b.xp - a.xp || b.gamesWon - a.gamesWon)
       .map((entry, idx) => ({ rank: idx + 1, ...entry }));
 
