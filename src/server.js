@@ -15,7 +15,8 @@ const { getFreshTrackPreview, searchPlaylists } = require('./services/deezerServ
 const { getClientIp, TRUST_PROXY } = require('./utils/clientIp');
 
 const app = express();
-app.set('trust proxy', TRUST_PROXY);
+// Un seul proxy de confiance (nginx, Caddy...) : req.ip prend l'adresse qu'il a ajoutée.
+app.set('trust proxy', TRUST_PROXY ? 1 : false);
 const server = http.createServer(app);
 // Pas d'en-têtes CORS : l'écran hôte et les manettes sont servis par ce même serveur.
 // Messages limités à 256 Ko (un selfie fait au plus 150 Ko) au lieu de 1 Mo par défaut.
@@ -82,7 +83,7 @@ app.get('/api/achievements', (req, res) => {
   res.json({ achievements: ACHIEVEMENTS, levels: LEVELS });
 });
 
-app.post('/api/auth/register', registerLimiter.middleware(), async (req, res) => {
+app.post('/api/auth/register', registerLimiter.middleware('register'), async (req, res) => {
   try {
     const { username, password, avatar } = req.body || {};
     const result = await accountManager.register(username, password, avatar);
@@ -92,7 +93,7 @@ app.post('/api/auth/register', registerLimiter.middleware(), async (req, res) =>
   }
 });
 
-app.post('/api/auth/login', authLimiter.middleware(), async (req, res) => {
+app.post('/api/auth/login', authLimiter.middleware('login'), async (req, res) => {
   try {
     const { username, password } = req.body || {};
     const result = await accountManager.login(username, password);
@@ -348,7 +349,7 @@ io.on('connection', (socket) => {
   on('auth_register', async (data) => {
     try {
       const clientIp = getClientIp(socket.handshake.headers, socket.handshake.address);
-      const rateCheck = registerLimiter.isAllowed(`socket:register:${clientIp}`);
+      const rateCheck = registerLimiter.isAllowed(`register:${clientIp}`);
       if (!rateCheck.allowed) {
         return socket.emit('auth_error', { message: rateCheck.message });
       }
@@ -363,7 +364,7 @@ io.on('connection', (socket) => {
   on('auth_login', async (data) => {
     try {
       const clientIp = getClientIp(socket.handshake.headers, socket.handshake.address);
-      const rateCheck = authLimiter.isAllowed(`socket:login:${clientIp}`);
+      const rateCheck = authLimiter.isAllowed(`login:${clientIp}`);
       if (!rateCheck.allowed) {
         return socket.emit('auth_error', { message: rateCheck.message });
       }

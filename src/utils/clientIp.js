@@ -6,7 +6,10 @@ function getClientIp(headers, remoteAddress) {
   if (TRUST_PROXY && headers) {
     const forwarded = headers['x-forwarded-for'];
     if (typeof forwarded === 'string' && forwarded.trim()) {
-      return forwarded.split(',')[0].trim();
+      // Le proxy de confiance AJOUTE l'adresse qu'il voit à la fin de la liste ; les premiers
+      // éléments viennent du client et peuvent être inventés pour contourner les limites.
+      const parts = forwarded.split(',').map(p => p.trim()).filter(Boolean);
+      if (parts.length > 0) return parts[parts.length - 1];
     }
   }
   return remoteAddress || 'unknown';

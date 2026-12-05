@@ -51,10 +51,11 @@ class SimpleRateLimiter {
     return { allowed: true, remaining: this.maxAttempts - valid.length };
   }
 
-  middleware() {
+  // keyPrefix permet de partager le compteur avec l'équivalent Socket.IO (ex. « login »).
+  middleware(keyPrefix) {
     return (req, res, next) => {
       const ip = getClientIp(req.headers, req.socket?.remoteAddress);
-      const key = `${req.path}:${ip}`;
+      const key = `${keyPrefix || req.path}:${ip}`;
       const check = this.isAllowed(key);
       if (!check.allowed) {
         res.setHeader('Retry-After', check.retryAfterSeconds);

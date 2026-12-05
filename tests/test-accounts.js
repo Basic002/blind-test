@@ -31,14 +31,14 @@ async function runAccountTests() {
   await expectRejection(accountManager.register(testUserNick, 'autrePass'), 'La création d\'un compte avec un pseudo en double aurait dû échouer');
   console.log('   ✅ Détection correcte des doublons de pseudo.');
 
-  await expectRejection(accountManager.register('PseudoTropLongPlus17Chars', 'pass123'), 'Un pseudo de plus de 16 caractères aurait dû être rejeté');
+  await expectRejection(accountManager.register('PseudoTropLongPlus17Chars', 'pass1234'), 'Un pseudo de plus de 16 caractères aurait dû être rejeté');
   console.log('   ✅ Rejet correct d\'un pseudo de plus de 16 caractères.');
 
-  await expectRejection(accountManager.register('MdpCourt' + Math.floor(Math.random() * 1000), '12345'), 'Un mot de passe de moins de 6 caractères aurait dû être rejeté');
+  await expectRejection(accountManager.register('MdpCourt' + Math.floor(Math.random() * 1000), '12345'), 'Un mot de passe de moins de 8 caractères aurait dû être rejeté');
   console.log('   ✅ Rejet correct d\'un mot de passe trop court.');
 
   const valid16User = ('User16_' + Math.floor(100000000 + Math.random() * 900000000)).substring(0, 16);
-  const valid16Result = await accountManager.register(valid16User, 'pass123', '🦊');
+  const valid16Result = await accountManager.register(valid16User, 'pass1234', '🦊');
   console.log(`   ✅ Acceptation d\'un pseudo de 16 caractères : "${valid16Result.user.username}" (longueur : ${valid16Result.user.username.length})`);
 
   await expectRejection(accountManager.login(testUserNick, 'mauvaisMdp'), 'Le login avec mauvais mot de passe aurait dû échouer');

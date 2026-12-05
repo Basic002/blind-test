@@ -13,7 +13,16 @@ const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 
 const USERNAME_REGEX = /^[\p{L}\p{N}_\- ]{2,16}$/u;
 const SAVE_DELAY_MS = 1000;
-const MIN_PASSWORD_LENGTH = 6;
+const MIN_PASSWORD_LENGTH = 8;
+// Mots de passe trop courants, refusés à l'inscription.
+const COMMON_PASSWORDS = new Set([
+  '12345678', '123456789', '1234567890', '87654321', '11111111', '00000000', 'password', 'password1',
+  'motdepasse', 'azertyui', 'azerty123', 'azertyuiop', 'qwertyui', 'qwerty123', 'qwertyuiop', 'iloveyou',
+  'doudou123', 'soleil123', 'marseille', 'blindtest', 'melovix1', 'melovix123', 'abcdefgh', 'abcd1234'
+]);
+// Tentatives de connexion par compte (en plus de la limite par adresse IP).
+const LOGIN_FAIL_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_FAIL_MAX = 10;
 const MAX_PASSWORD_LENGTH = 128;
 // scrypt : coûteux en mémoire, donc bien plus résistant au cassage par GPU que PBKDF2 à 10 000 tours.
 const SCRYPT_KEYLEN = 64;
@@ -50,6 +59,7 @@ class AccountManager {
     this.accounts = new Map();
     this.usernameIndex = new Map();
     this.sessions = new Map();
+    this.loginFailures = new Map();
     this.saveTimer = null;
     this.writing = false;
     this.dirty = false;
@@ -235,6 +245,9 @@ class AccountManager {
     if (password.length > MAX_PASSWORD_LENGTH) {
       throw new Error(`Le mot de passe ne peut pas dépasser ${MAX_PASSWORD_LENGTH} caractères.`);
     }
+    if (COMMON_PASSWORDS.has(password.toLowerCase()) || password.toLowerCase() === cleanUsername.toLowerCase()) {
+      throw new Error('Ce mot de passe est trop courant : choisis-en un autre.');
+    }
 
     const cleanAvatar = sanitizeAvatar(avatar);
 
@@ -290,6 +303,22 @@ class AccountManager {
     };
   }
 
+  isLoginLocked(name) {
+    const now = Date.now();
+    const fails = (this.loginFailures.get(name) || []).filter(t => now - t < LOGIN_FAIL_WINDOW_MS);
+    return fails.length >= LOGIN_FAIL_MAX;
+  }
+
+  recordLoginFailure(name) {
+    const now = Date.now();
+    const fails = (this.loginFailures.get(name) || []).filter(t => now - t < LOGIN_FAIL_WINDOW_MS);
+    fails.push(now);
+    this.loginFailures.delete(name);
+    this.loginFailures.set(name, fails);
+    // Table bornée : les pseudos les plus anciens sont oubliés au-delà de 10 000 entrées.
+    while (this.loginFailures.size > 10000) this.loginFailures.delete(this.loginFailures.keys().next().value);
+  }
+
   async login(username, password) {
     if (typeof username !== 'string' || typeof password !== 'string') {
       throw new Error('Identifiant ou mot de passe incorrect.');
@@ -299,17 +328,26 @@ class AccountManager {
     }
 
     const cleanUsername = username.trim().toLowerCase();
+    // Limite par compte : contourner la limite par IP (plusieurs adresses) ne permet pas
+    // d'essayer des milliers de mots de passe sur un même pseudo. Appliquée aussi aux pseudos
+    // inconnus, pour ne pas révéler lesquels existent.
+    if (this.isLoginLocked(cleanUsername)) {
+      throw new Error('Trop de tentatives sur ce compte. Réessaie dans 15 minutes.');
+    }
     const id = this.usernameIndex.get(cleanUsername);
     const user = id ? this.accounts.get(id) : null;
     if (!user) {
       // Même coût qu'un vrai essai : le temps de réponse ne révèle pas si le pseudo existe.
       await this.hashPassword(password, DUMMY_SALT);
+      this.recordLoginFailure(cleanUsername);
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
 
     if (!(await this.verifyPassword(user, password))) {
+      this.recordLoginFailure(cleanUsername);
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
+    this.loginFailures.delete(cleanUsername);
 
     const token = this.issueToken(user);
     user.lastLoginAt = Date.now();
