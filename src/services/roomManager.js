@@ -28,10 +28,13 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function generateRoomCode() {
   let code = '';
   for (let i = 0; i < 4; i++) {
-    code += CODE_CHARS.charAt(Math.floor(Math.random() * CODE_CHARS.length));
+    code += CODE_CHARS.charAt(crypto.randomInt(CODE_CHARS.length));
   }
   return code;
 }
+
+// Nombre maximal de salons ouverts en même temps sur le serveur (protection mémoire).
+const MAX_ROOMS = 1000;
 
 // Mode Mix : alterne les thèmes d'une manche à l'autre (tourniquet sur un ordre tiré au sort).
 function pickMixTracks(tracks, count) {
@@ -260,10 +263,15 @@ class RoomManager {
   }
 
   createRoom(hostSocketId) {
-    let roomCode = generateRoomCode();
-    while (this.rooms.has(roomCode)) {
-      roomCode = generateRoomCode();
+    if (this.rooms.size >= MAX_ROOMS) {
+      throw new Error('Le serveur est complet pour le moment. Réessaie dans quelques minutes.');
     }
+    let roomCode = null;
+    for (let attempt = 0; attempt < 50 && !roomCode; attempt++) {
+      const candidate = generateRoomCode();
+      if (!this.rooms.has(candidate)) roomCode = candidate;
+    }
+    if (!roomCode) throw new Error('Impossible de créer un salon pour le moment.');
 
     const room = {
       code: roomCode,
@@ -353,6 +361,35 @@ class RoomManager {
       this.socketToRoom.delete(p.id);
     }
     this.rooms.delete(room.code);
+  }
+
+  // Retire immédiatement un socket de son salon actuel (sans délai de reconnexion).
+  // Utilisé avant de rejoindre ou de créer un autre salon : un même socket ne peut pas
+  // rester « connecté » dans deux salons à la fois.
+  leaveCurrentRoom(socketId) {
+    const room = this.getRoomBySocket(socketId);
+    if (!room) return;
+    if (room.hostSocketId === socketId) {
+      this.removeSocket(socketId);
+      return;
+    }
+    const player = room.players.get(socketId);
+    this.socketToRoom.delete(socketId);
+    const socket = this.io.sockets.sockets.get(socketId);
+    if (socket) socket.leave(room.code);
+    if (!player) return;
+    if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
+    room.players.delete(socketId);
+    if (room.hostless && room.players.size === 0) {
+      this.destroyRoom(room);
+      return;
+    }
+    this.emitToHost(room, 'player_left', {
+      playerId: socketId,
+      nickname: player.nickname,
+      players: this.getPlayersList(room)
+    });
+    if (room.status === 'playing') this.checkAllPlayersAnswered(room);
   }
 
   getRoom(roomCode) {

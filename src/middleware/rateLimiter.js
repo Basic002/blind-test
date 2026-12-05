@@ -28,6 +28,13 @@ class SimpleRateLimiter {
     }
   }
 
+  // Vérifie sans compter de tentative (pour ne compter que les échecs, par exemple).
+  isBlocked(key) {
+    const now = Date.now();
+    const valid = (this.records.get(key) || []).filter(t => now - t < this.windowMs);
+    return valid.length >= this.maxAttempts;
+  }
+
   isAllowed(key) {
     const now = Date.now();
     const timestamps = this.records.get(key) || [];
@@ -80,8 +87,24 @@ const searchLimiter = new SimpleRateLimiter(
   'Trop de recherches, patiente quelques secondes.'
 );
 
+// Création de salons (écran hôte et mode sans écran) : un salon coûte de la mémoire et un QR code.
+const roomLimiter = new SimpleRateLimiter(
+  10 * 60 * 1000,
+  20,
+  'Trop de salons créés depuis cet appareil. Patiente quelques minutes.'
+);
+
+// Codes de salon erronés : empêche de deviner les codes des salons en cours.
+const joinFailLimiter = new SimpleRateLimiter(
+  60 * 1000,
+  15,
+  'Trop de codes erronés. Patiente une minute avant de réessayer.'
+);
+
 module.exports = {
   SimpleRateLimiter,
+  roomLimiter,
+  joinFailLimiter,
   authLimiter,
   registerLimiter,
   searchLimiter

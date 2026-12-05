@@ -10,7 +10,7 @@ const { ACHIEVEMENTS } = require('./config/achievements');
 const { LEVELS } = require('./config/levels');
 const RoomManager = require('./services/roomManager');
 const accountManager = require('./services/accountManager');
-const { authLimiter, registerLimiter, searchLimiter } = require('./middleware/rateLimiter');
+const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter } = require('./middleware/rateLimiter');
 const { getFreshTrackPreview, searchPlaylists } = require('./services/deezerService');
 const { getClientIp, TRUST_PROXY } = require('./utils/clientIp');
 
@@ -273,6 +273,8 @@ io.on('connection', (socket) => {
   // Filet de sécurité : une charge invalide (null, nombre, tableau...) ou une erreur imprévue
   // dans un gestionnaire ne doit jamais arrêter le serveur. Socket.IO appelle les gestionnaires
   // hors de tout try/catch : une exception non rattrapée tuerait le processus Node.
+  const socketIp = () => getClientIp(socket.handshake.headers, socket.handshake.address);
+
   const on = (event, handler) => {
     socket.on(event, async (...args) => {
       try {
@@ -285,18 +287,15 @@ io.on('connection', (socket) => {
 
   on('create_room', async () => {
     try {
+      // Un écran hôte n'ouvre qu'un salon à la fois, et la création est limitée par appareil.
+      if (roomManager.getRoomBySocket(socket.id)) throw new Error('Un salon est déjà ouvert sur cet écran.');
+      const rateCheck = roomLimiter.isAllowed(`rooms:${socketIp()}`);
+      if (!rateCheck.allowed) throw new Error(rateCheck.message);
       const room = roomManager.createRoom(socket.id);
       socket.join(room.code);
 
-      const joinUrl = `${baseUrl}/?room=${room.code}`;
-      const qrDataUrl = await QRCode.toDataURL(joinUrl, {
-        margin: 2,
-        width: 280,
-        color: {
-          dark: '#1e1b4b',
-          light: '#ffffff'
-        }
-      });
+      const joinUrl = joinUrlFor(room.code);
+      const qrDataUrl = await makeQrCode(joinUrl);
 
       socket.emit('room_created', {
         roomCode: room.code,
@@ -412,8 +411,17 @@ io.on('connection', (socket) => {
   });
 
   on('join_room', (payload) => {
+    const failKey = `join:${socketIp()}`;
     try {
+      if (joinFailLimiter.isBlocked(failKey)) throw new Error(joinFailLimiter.message);
       const { roomCode, nickname, avatar, token } = payload || {};
+      const current = roomManager.getRoomBySocket(socket.id);
+      if (current && typeof roomCode === 'string' && current.code === roomCode.toUpperCase().trim()) {
+        throw new Error('Tu es déjà dans ce salon.');
+      }
+      // Rejoindre un autre salon : on quitte d'abord proprement l'ancien.
+      if (current && !roomManager.getRoom(roomCode)) throw new Error('Salon introuvable. Vérifie le code !');
+      if (current) roomManager.leaveCurrentRoom(socket.id);
       // Le compte est identifié par son jeton de session, jamais par un userId envoyé par le client.
       const account = token ? accountManager.getUserByToken(token) : null;
       const { room, player } = roomManager.joinRoom(roomCode, socket.id, nickname, avatar, account ? account.id : null);
@@ -436,6 +444,7 @@ io.on('connection', (socket) => {
         teamScores: roomManager.getTeamScores(room)
       });
     } catch (err) {
+      if (!roomManager.getRoom(payload && payload.roomCode)) joinFailLimiter.isAllowed(failKey);
       socket.emit('join_error', { message: err.message });
     }
   });
@@ -443,8 +452,7 @@ io.on('connection', (socket) => {
   // Partie sans écran hôte : le salon est créé depuis un téléphone, qui en devient le chef.
   on('create_room_hostless', async (payload) => {
     try {
-      const clientIp = getClientIp(socket.handshake.headers, socket.handshake.address);
-      const rateCheck = searchLimiter.isAllowed(`socket:hostless:${clientIp}`);
+      const rateCheck = roomLimiter.isAllowed(`rooms:${socketIp()}`);
       if (!rateCheck.allowed) throw new Error(rateCheck.message);
       if (roomManager.getRoomBySocket(socket.id)) throw new Error('Tu es déjà dans un salon.');
 
