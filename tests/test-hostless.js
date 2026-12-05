@@ -56,8 +56,19 @@ async function run() {
   const roundForFriend = once(friend, 'round_start_player');
   leader.emit('start_game');
   const round = await roundForFriend;
-  assert(/^\/api\/audio-preview\/\d+$/.test(round.audioPreview), 'Chaque téléphone doit recevoir l\'extrait à jouer');
+  assert(/^\/api\/audio\/[\w-]{20,}$/.test(round.audioPreview), 'Chaque téléphone doit recevoir l\'extrait à jouer');
   console.log('✅ Partie lancée par le chef, extrait envoyé aux téléphones');
+
+  // Rien dans la manche ne doit trahir la bonne réponse : lien d'extrait opaque, sans lien CDN,
+  // et propositions aux identifiants aléatoires sans rapport avec le morceau.
+  assert(!('fallbackPreview' in round), 'Le lien direct de l\'extrait Deezer ne doit pas être envoyé aux joueurs');
+  const ids = round.options.map(o => o.id);
+  assert(ids.every(id => /^[0-9a-f]{16}$/.test(id)), `Les propositions doivent avoir des identifiants opaques (${ids.join(', ')})`);
+  assert(ids.every(id => !round.audioPreview.includes(id)), 'Le lien d\'extrait ne doit correspondre à aucune proposition');
+  const guess = await fetch(`${baseUrl}/api/audio/inexistant`);
+  const oldRoute = await fetch(`${baseUrl}/api/audio-preview/3135556`);
+  assert(guess.status === 404 && oldRoute.status === 404, 'Un jeton inconnu et l\'ancien relais ouvert doivent répondre 404');
+  console.log('✅ Bonne réponse impossible à déduire des données de la manche');
 
   // Tout le monde répond : la manche se termine sans attendre la fin du chrono.
   const startedAt = Date.now();

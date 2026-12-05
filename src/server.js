@@ -173,11 +173,13 @@ app.get('/api/profile/:userId', (req, res) => {
 
 const { Readable } = require('stream');
 
-app.get('/api/audio-preview/:trackId', async (req, res) => {
+// Extrait d'un morceau d'une partie en cours, désigné par un jeton opaque : ce n'est plus
+// un relais ouvert vers Deezer, et le lien ne révèle pas quel morceau est joué.
+app.get('/api/audio/:token', async (req, res) => {
   try {
-    const trackId = req.params.trackId;
-    if (!trackId || !/^\d+$/.test(trackId)) {
-      return res.status(400).send('Identifiant de piste invalide');
+    const trackId = roomManager.resolveAudioToken(req.params.token);
+    if (!trackId) {
+      return res.status(404).send('Extrait introuvable');
     }
     const previewUrl = await getFreshTrackPreview(trackId);
     if (!previewUrl) {
@@ -203,7 +205,7 @@ app.get('/api/audio-preview/:trackId', async (req, res) => {
     if (contentRange) res.setHeader('Content-Range', contentRange);
     const acceptRanges = upstream.headers.get('accept-ranges') || 'bytes';
     res.setHeader('Accept-Ranges', acceptRanges);
-    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('Cache-Control', 'private, max-age=300');
 
     if (upstream.body) {
       Readable.fromWeb(upstream.body).pipe(res);

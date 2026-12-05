@@ -210,6 +210,11 @@ function calculateAwards(room, finalLeaderboard) {
   return awards;
 }
 
+// Liens d'extraits opaques : /api/audio/<jeton aléatoire>. L'identifiant Deezer du morceau
+// n'apparaît jamais côté joueur (il permettait de retrouver la bonne réponse).
+const AUDIO_TOKEN_TTL_MS = 3 * 60 * 60 * 1000;
+const AUDIO_TOKEN_MAX = 20000;
+
 // Marge après la fin du chrono pour laisser arriver les réponses de dernière seconde.
 const ROUND_GRACE_MS = 500;
 // Mode sans écran : délai avant la révélation quand tout le monde a répondu.
@@ -220,6 +225,38 @@ class RoomManager {
     this.io = io;
     this.rooms = new Map();
     this.socketToRoom = new Map();
+    this.audioTokens = new Map();
+  }
+
+  // Lien d'extrait d'un morceau pour la partie en cours : le même lien est réutilisé
+  // pour le préchargement puis la lecture.
+  audioUrlFor(room, track) {
+    if (!track || !/^\d+$/.test(String(track.id))) return null;
+    if (!room.audioUrls) room.audioUrls = new Map();
+    const known = room.audioUrls.get(track.id);
+    if (known && this.audioTokens.has(known.token)) return known.url;
+
+    const now = Date.now();
+    for (const [token, entry] of this.audioTokens) {
+      if (entry.expiresAt > now && this.audioTokens.size < AUDIO_TOKEN_MAX) break;
+      this.audioTokens.delete(token);
+    }
+    const token = crypto.randomBytes(18).toString('base64url');
+    this.audioTokens.set(token, { trackId: String(track.id), expiresAt: now + AUDIO_TOKEN_TTL_MS });
+    const url = `/api/audio/${token}`;
+    room.audioUrls.set(track.id, { token, url });
+    return url;
+  }
+
+  resolveAudioToken(token) {
+    if (typeof token !== 'string') return null;
+    const entry = this.audioTokens.get(token);
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
+      this.audioTokens.delete(token);
+      return null;
+    }
+    return entry.trackId;
   }
 
   createRoom(hostSocketId) {
@@ -480,8 +517,7 @@ class RoomManager {
         })),
         duration: remainingDuration,
         ...(room.hostless ? {
-          audioPreview: `/api/audio-preview/${round.track.id}`,
-          fallbackPreview: round.track.preview || null
+          audioPreview: this.audioUrlFor(room, round.track)
         } : {}),
         hasAnswered: Boolean(foundPlayer.hasAnswered),
         lastOptionId: foundPlayer.lastAnswer ? foundPlayer.lastAnswer.optionId : null
@@ -792,6 +828,7 @@ class RoomManager {
     }
     room.currentRoundIndex = 0;
     room.roundHistory = [];
+    room.audioUrls = new Map();
 
     for (const player of room.players.values()) {
       player.roundResults = [];
@@ -849,7 +886,12 @@ class RoomManager {
     const optionsPool = currentTrack.sourceTheme
       ? room.tracksPool.filter(t => t.sourceTheme === currentTrack.sourceTheme)
       : room.tracksPool;
-    const shuffledOptions = buildRoundOptions(currentTrack, optionsPool, category, room.settings.difficulty);
+    // Chaque proposition reçoit un identifiant aléatoire propre à la manche : l'identifiant
+    // Deezer (ou « fb_... » pour un leurre de secours) trahissait la bonne réponse.
+    const shuffledOptions = buildRoundOptions(currentTrack, optionsPool, category, room.settings.difficulty)
+      .map(opt => ({ ...opt, sourceId: opt.id, id: crypto.randomBytes(8).toString('hex') }));
+    const correctOption = shuffledOptions.find(opt => String(opt.sourceId) === String(currentTrack.id));
+    const audioUrl = this.audioUrlFor(room, currentTrack);
     const themeLabel = getThemeName(currentTrack.sourceTheme || room.themeId);
 
     for (const player of room.players.values()) {
@@ -864,7 +906,7 @@ class RoomManager {
     room.currentRound = {
       track: currentTrack,
       options: shuffledOptions,
-      correctId: currentTrack.id,
+      correctId: correctOption ? correctOption.id : null,
       startedAt,
       duration,
       category,
@@ -885,7 +927,7 @@ class RoomManager {
       difficulty: room.settings.difficulty || 'normal',
       teamScores: this.getTeamScores(room),
       survivorsCount: Array.from(room.players.values()).filter(p => !p.isEliminated).length,
-      audioPreview: `/api/audio-preview/${currentTrack.id}`,
+      audioPreview: audioUrl,
       themeLabel,
       fallbackPreview: currentTrack.preview,
       isAnime,
@@ -923,8 +965,7 @@ class RoomManager {
         })),
         duration,
         ...(room.hostless ? {
-          audioPreview: `/api/audio-preview/${currentTrack.id}`,
-          fallbackPreview: currentTrack.preview || null
+          audioPreview: audioUrl
         } : {})
       });
     }
@@ -1039,7 +1080,8 @@ class RoomManager {
     const round = room.currentRound;
     const now = Date.now();
     const responseTimeMs = Math.max(100, now - round.startedAt);
-    const isCorrect = String(optionId) === String(round.correctId);
+    if (typeof optionId !== 'string' || !round.options.some(opt => opt.id === optionId)) return;
+    const isCorrect = Boolean(round.correctId) && optionId === round.correctId;
 
     const isSurvival = room.settings.gameMode === 'survival';
     const isSpectator = isSurvival && Boolean(player.isEliminated);
@@ -1298,7 +1340,7 @@ class RoomManager {
       isBattleRoyaleOver,
       revealDuration: room.settings.revealDuration,
       gameMode: room.settings.gameMode,
-      nextAudioPreview: nextTrack ? `/api/audio-preview/${nextTrack.id}` : null
+      nextAudioPreview: nextTrack ? this.audioUrlFor(room, nextTrack) : null
     });
 
     for (const [socketId, player] of room.players) {
@@ -1320,7 +1362,7 @@ class RoomManager {
         gameMode: room.settings.gameMode,
         ...(room.hostless ? {
           cover: correctTrack.cover || getCachedTrackCover(correctTrack.id),
-          nextAudioPreview: nextTrack ? `/api/audio-preview/${nextTrack.id}` : null
+          nextAudioPreview: nextTrack ? this.audioUrlFor(room, nextTrack) : null
         } : {}),
         correctTrack: {
           title: correctTrack.title,
