@@ -147,12 +147,14 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
    - Le dossier `data/*` est entièrement exclu du versionnement Git pour protéger les données locales de compte.
    - Écriture atomique de `accounts.json` (fichier temporaire puis renommage) : pas de fichier corrompu en cas de coupure. Un fichier illisible est mis de côté au lieu d'être écrasé.
 4. **Protections Anti-Abus & Robustesse** :
-   - **Rate Limiting** : Limiteur de débit à fenêtre glissante sur l'authentification (HTTP et Socket.IO) anti force-brute.
-   - **Protection DoS** : Limite stricte de taille des requêtes JSON (10 ko, 200 ko pour l'envoi d'avatar).
+   - **Rate Limiting** : Limiteur de débit à fenêtre glissante sur l'authentification (un seul compteur HTTP + Socket.IO par IP), plus un verrouillage par compte après 10 échecs en 15 minutes. Mots de passe de 8 caractères minimum, les plus courants refusés. La déconnexion révoque la session côté serveur (`POST /api/auth/logout`).
+   - **Protection DoS** : Limite stricte de taille des requêtes JSON (10 ko, 200 ko pour l'envoi d'avatar) et des messages Socket.IO (256 ko). Un message Socket.IO mal formé ne peut pas arrêter le serveur. Création de salons limitée (20 par appareil toutes les 10 minutes, 1 000 au total, un seul par écran), codes de salon erronés limités, changements d'avatar et d'équipe limités en fréquence, caches bornés.
+   - **Anti-triche** : propositions aux identifiants aléatoires et extraits servis par un lien opaque (`/api/audio/<jeton>`) : rien dans les données d'une manche ne trahit la bonne réponse. Un compte n'occupe qu'une place par salon, et une partie jouée seul ne compte pas comme victoire.
    - **Même origine uniquement** : aucune politique CORS ouverte, l'API n'est utilisable que depuis le site lui-même.
-   - **Derrière un proxy** : l'IP réelle n'est lue dans `X-Forwarded-For` que si `TRUST_PROXY` est activé (sinon un joueur pourrait contourner le limiteur de débit).
-   - **Protection XSS & Injections** : Validation regex stricte des pseudonymes (2 à 16 caractères) et échappement HTML systématique sur toutes les vues.
-   - **En-têtes HTTP sécurisés** : `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection`.
+   - **Derrière un proxy** : l'IP réelle n'est lue dans `X-Forwarded-For` (dernière adresse, ajoutée par le proxy) que si `TRUST_PROXY` est activé (sinon un joueur pourrait contourner le limiteur de débit).
+   - **Protection XSS & Injections** : Validation regex stricte des pseudonymes (2 à 16 caractères), échappement HTML systématique sur toutes les vues, avatars limités aux icônes du jeu et aux photos JPEG/PNG/WebP encodées (aucun lien externe).
+   - **En-têtes HTTP sécurisés** : `Content-Security-Policy` (aucun script en ligne ni CDN : les confettis sont servis localement), `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Permissions-Policy`, HSTS en HTTPS.
+   - **Confidentialité** : les selfies n'apparaissent pas dans le classement global public (seulement pour soi et ses amis mutuels).
 
 ---
 
