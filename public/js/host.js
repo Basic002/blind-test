@@ -275,7 +275,7 @@ document.getElementById('btn-kick-player')?.addEventListener('click', async () =
   closeHostPlayerProfile();
   const confirmed = await showHostDialog({
     title: 'Exclure ce joueur ?',
-    message: `${target.nickname} quittera le salon et ne pourra plus y revenir (ni avec ce pseudo, ni avec ce compte).`,
+    message: `${target.nickname} quittera le salon et ne pourra plus y revenir (ni avec ce pseudo, ni avec ce compte, ni depuis ce téléphone).`,
     confirmText: 'Exclure',
     danger: true
   });
