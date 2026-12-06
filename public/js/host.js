@@ -98,7 +98,25 @@ function closeHostPlayerProfile() {
   if (modal) modal.style.display = 'none';
 }
 
-async function openHostPlayerProfile(playerId, userId) {
+// Profil d'un joueur du salon, demandé au serveur par son identifiant de joueur.
+function requestPlayerProfile(playerId) {
+  return new Promise((resolve) => {
+    const handler = (data) => {
+      if (!data || data.playerId !== playerId) return;
+      socket.off('profile_data', handler);
+      clearTimeout(timer);
+      resolve(data);
+    };
+    const timer = setTimeout(() => {
+      socket.off('profile_data', handler);
+      resolve(null);
+    }, 5000);
+    socket.on('profile_data', handler);
+    socket.emit('get_profile', { playerId });
+  });
+}
+
+async function openHostPlayerProfile(playerId, registered) {
   const modal = document.getElementById('modal-host-profile');
   if (!modal) return;
 
@@ -129,7 +147,7 @@ async function openHostPlayerProfile(playerId, userId) {
   const achBadge = document.getElementById('host-profile-achievements-badge');
   const achList = document.getElementById('host-profile-achievements-list');
 
-  const inGamePlayer = (currentPlayers || []).find(p => (playerId && p.id === playerId) || (userId && p.userId === userId));
+  const inGamePlayer = (currentPlayers || []).find(p => playerId && p.id === playerId);
 
   // Exclusion possible pour tout joueur présent dans le salon.
   hostProfilePlayer = inGamePlayer || null;
@@ -148,9 +166,9 @@ async function openHostPlayerProfile(playerId, userId) {
   if (titleEl) titleEl.textContent = fallbackTitle;
   if (statCurScore) statCurScore.textContent = currentScore;
 
-  const effectiveUserId = userId || (inGamePlayer && inGamePlayer.userId) || null;
+  const isRegistered = Boolean(registered || (inGamePlayer && inGamePlayer.isRegistered));
 
-  if (effectiveUserId) {
+  if (isRegistered && playerId) {
     if (typeEl) {
       typeEl.textContent = 'Compte';
       typeEl.className = 'host-profile-type-badge member';
@@ -166,9 +184,8 @@ async function openHostPlayerProfile(playerId, userId) {
     modal.style.display = 'flex';
 
     try {
-      const res = await fetch(`/api/profile/${encodeURIComponent(effectiveUserId)}`);
-      if (!res.ok) throw new Error('Profil introuvable');
-      const data = await res.json();
+      const data = await requestPlayerProfile(playerId);
+      if (!data || !data.user) throw new Error('Profil introuvable');
       const u = data.user;
       const achievements = data.achievements || [];
 
@@ -1681,7 +1698,7 @@ function updateLobbyPlayers(players, teamScores) {
         : '';
 
       return `
-        <div class="player-chip clickable-profile" data-player-id="${p.id}" data-user-id="${p.userId || ''}" style="${teamBorder}" title="Voir le profil">
+        <div class="player-chip clickable-profile" data-player-id="${p.id}" data-registered="${p.isRegistered ? '1' : ''}" style="${teamBorder}" title="Voir le profil">
           <span class="player-avatar" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;">${renderAvatar(p.avatar, 28)}</span>
           <span class="player-name">${escapeHtml(p.nickname)}</span>
           <span class="player-level-badge">Nv.${p.level || 1}</span>
@@ -1693,7 +1710,7 @@ function updateLobbyPlayers(players, teamScores) {
 
     grid.querySelectorAll('.player-chip.clickable-profile').forEach(chip => {
       chip.addEventListener('click', () => {
-        openHostPlayerProfile(chip.dataset.playerId, chip.dataset.userId);
+        openHostPlayerProfile(chip.dataset.playerId, chip.dataset.registered === '1');
       });
     });
 
@@ -1874,7 +1891,7 @@ function renderRoundPlayersList(players) {
     const elimOpacity = p.isEliminated ? 'opacity: 0.35; filter: grayscale(1);' : 'opacity: 0.55;';
 
     return `
-      <div id="round-player-${p.id}" class="player-chip clickable-profile ${p.isEliminated ? 'eliminated' : ''}" data-player-id="${p.id}" data-user-id="${p.userId || ''}" style="${elimOpacity} ${extraBorder} transition: all 0.25s ease;" title="Voir le profil">
+      <div id="round-player-${p.id}" class="player-chip clickable-profile ${p.isEliminated ? 'eliminated' : ''}" data-player-id="${p.id}" data-registered="${p.isRegistered ? '1' : ''}" style="${elimOpacity} ${extraBorder} transition: all 0.25s ease;" title="Voir le profil">
         <span class="player-avatar" style="width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;">${renderAvatar(p.avatar, 24)}</span>
         <span class="player-name">${escapeHtml(p.nickname)}</span>
         <span class="player-level-badge">Nv.${p.level || 1}</span>
@@ -1886,7 +1903,7 @@ function renderRoundPlayersList(players) {
 
   container.querySelectorAll('.player-chip.clickable-profile').forEach(chip => {
     chip.addEventListener('click', () => {
-      openHostPlayerProfile(chip.dataset.playerId, chip.dataset.userId);
+      openHostPlayerProfile(chip.dataset.playerId, chip.dataset.registered === '1');
     });
   });
 }
@@ -2240,7 +2257,7 @@ function renderLeaderboard(leaderboard) {
     }
 
     return `
-      <div class="leaderboard-row clickable-profile ${rankClass}" data-player-id="${player.id}" data-user-id="${player.userId || ''}" title="Voir le profil">
+      <div class="leaderboard-row clickable-profile ${rankClass}" data-player-id="${player.id}" data-registered="${player.isRegistered ? '1' : ''}" title="Voir le profil">
         <div class="leaderboard-player-info">
           <span style="width: 28px; display: inline-flex; align-items: center; justify-content: center;">${medalHtml}</span>
           <span class="player-avatar" style="width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;">${renderAvatar(player.avatar, 30)}</span>
@@ -2261,7 +2278,7 @@ function renderLeaderboard(leaderboard) {
 
   container.querySelectorAll('.leaderboard-row.clickable-profile').forEach(row => {
     row.addEventListener('click', () => {
-      openHostPlayerProfile(row.dataset.playerId, row.dataset.userId);
+      openHostPlayerProfile(row.dataset.playerId, row.dataset.registered === '1');
     });
   });
 }
@@ -2322,7 +2339,7 @@ socket.on('game_over_host', (data) => {
   if (podium[0]) {
     const p1 = document.getElementById('podium-1');
     p1.dataset.playerId = podium[0].id || '';
-    p1.dataset.userId = podium[0].userId || '';
+    p1.dataset.registered = podium[0].isRegistered ? '1' : '';
     p1.classList.add('clickable-profile');
     p1.setAttribute('title', 'Voir le profil');
     p1.querySelector('.podium-avatar').innerHTML = renderAvatar(podium[0].avatar, 64);
@@ -2330,13 +2347,13 @@ socket.on('game_over_host', (data) => {
     p1.querySelector('.podium-score').textContent = `${podium[0].score.toLocaleString('fr-FR')} pts`;
     const lvl1 = p1.querySelector('.podium-level');
     if (lvl1) lvl1.textContent = `Nv.${podium[0].level || 1} · ${podium[0].title || 'Novice'}`;
-    p1.onclick = () => openHostPlayerProfile(podium[0].id, podium[0].userId);
+    p1.onclick = () => openHostPlayerProfile(podium[0].id, podium[0].isRegistered);
   }
 
   if (podium[1]) {
     const p2 = document.getElementById('podium-2');
     p2.dataset.playerId = podium[1].id || '';
-    p2.dataset.userId = podium[1].userId || '';
+    p2.dataset.registered = podium[1].isRegistered ? '1' : '';
     p2.classList.add('clickable-profile');
     p2.setAttribute('title', 'Voir le profil');
     p2.querySelector('.podium-avatar').innerHTML = renderAvatar(podium[1].avatar, 52);
@@ -2344,13 +2361,13 @@ socket.on('game_over_host', (data) => {
     p2.querySelector('.podium-score').textContent = `${podium[1].score.toLocaleString('fr-FR')} pts`;
     const lvl2 = p2.querySelector('.podium-level');
     if (lvl2) lvl2.textContent = `Nv.${podium[1].level || 1} · ${podium[1].title || 'Novice'}`;
-    p2.onclick = () => openHostPlayerProfile(podium[1].id, podium[1].userId);
+    p2.onclick = () => openHostPlayerProfile(podium[1].id, podium[1].isRegistered);
   }
 
   if (podium[2]) {
     const p3 = document.getElementById('podium-3');
     p3.dataset.playerId = podium[2].id || '';
-    p3.dataset.userId = podium[2].userId || '';
+    p3.dataset.registered = podium[2].isRegistered ? '1' : '';
     p3.classList.add('clickable-profile');
     p3.setAttribute('title', 'Voir le profil');
     p3.querySelector('.podium-avatar').innerHTML = renderAvatar(podium[2].avatar, 46);
@@ -2358,7 +2375,7 @@ socket.on('game_over_host', (data) => {
     p3.querySelector('.podium-score').textContent = `${podium[2].score.toLocaleString('fr-FR')} pts`;
     const lvl3 = p3.querySelector('.podium-level');
     if (lvl3) lvl3.textContent = `Nv.${podium[2].level || 1} · ${podium[2].title || 'Novice'}`;
-    p3.onclick = () => openHostPlayerProfile(podium[2].id, podium[2].userId);
+    p3.onclick = () => openHostPlayerProfile(podium[2].id, podium[2].isRegistered);
   }
 
   const awardsSection = document.getElementById('gameover-awards-section');
@@ -2367,7 +2384,7 @@ socket.on('game_over_host', (data) => {
     if (data.awards && data.awards.length > 0) {
       awardsSection.style.display = 'block';
       awardsGrid.innerHTML = data.awards.map(a => `
-        <div class="award-card-clickable" data-player-id="${a.player?.id || ''}" data-user-id="${a.player?.userId || ''}" style="background: rgba(255, 255, 255, 0.05); border: 2px solid rgba(255, 255, 255, 0.12); border-radius: 18px; padding: 1.1rem 1.25rem; display: flex; align-items: center; gap: 1rem; text-align: left; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25);" title="Voir le profil">
+        <div class="award-card-clickable" data-player-id="${a.player?.id || ''}" data-registered="${a.player?.isRegistered ? '1' : ''}" style="background: rgba(255, 255, 255, 0.05); border: 2px solid rgba(255, 255, 255, 0.12); border-radius: 18px; padding: 1.1rem 1.25rem; display: flex; align-items: center; gap: 1rem; text-align: left; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25);" title="Voir le profil">
           <span style="width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center;">${renderIcon(a.id || a.icon, { size: 38 })}</span>
           <div style="flex: 1; min-width: 0;">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
@@ -2385,7 +2402,7 @@ socket.on('game_over_host', (data) => {
 
       awardsGrid.querySelectorAll('.award-card-clickable').forEach(card => {
         card.addEventListener('click', () => {
-          openHostPlayerProfile(card.dataset.playerId, card.dataset.userId);
+          openHostPlayerProfile(card.dataset.playerId, card.dataset.registered === '1');
         });
       });
     } else {

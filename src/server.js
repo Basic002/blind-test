@@ -256,13 +256,6 @@ app.delete('/api/friends/:friendId', (req, res) => {
   }
 });
 
-app.get('/api/profile/:userId', (req, res) => {
-  const user = accountManager.getUserById(req.params.userId);
-  if (!user) return res.status(404).json({ error: 'Utilisateur introuvable' });
-  const achievements = accountManager.getAchievementsForUser(req.params.userId);
-  res.json({ user, achievements });
-});
-
 const { Readable } = require('stream');
 
 // Extrait d'un morceau d'une partie en cours, désigné par un jeton opaque : ce n'est plus
@@ -484,18 +477,25 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Profil d'un compte : le sien (avec son jeton), ou celui d'un joueur du même salon
+  // (désigné par son identifiant de joueur). Les identifiants de compte ne circulent plus :
+  // impossible de consulter un profil sans avoir été dans le salon de ce joueur.
   on('get_profile', (payload) => {
-    const userId = payload && typeof payload.userId === 'string' ? payload.userId : null;
-    if (!userId) return;
-    try {
-      const user = accountManager.getUserById(userId);
-      if (user) {
-        const achievements = accountManager.getAchievementsForUser(userId);
-        socket.emit('profile_data', { user, achievements });
-      }
-    } catch (err) {
-      console.error('Erreur get_profile:', err);
+    const { token, playerId } = payload || {};
+    if (typeof token === 'string') {
+      const me = accountManager.getUserByToken(token);
+      if (me) socket.emit('profile_data', { playerId: null, user: me, achievements: accountManager.getAchievementsForUser(me.id) });
+      return;
     }
+    if (typeof playerId !== 'string') return;
+    const room = roomManager.getRoomBySocket(socket.id);
+    const target = room ? room.players.get(playerId) : null;
+    const user = target && target.userId ? accountManager.getRoomProfile(target.userId) : null;
+    socket.emit('profile_data', {
+      playerId,
+      user,
+      achievements: user ? accountManager.getAchievementsForUser(target.userId) : []
+    });
   });
 
   on('change_avatar', (payload) => {

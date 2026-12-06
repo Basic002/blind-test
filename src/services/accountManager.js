@@ -519,6 +519,14 @@ class AccountManager {
     return true;
   }
 
+  // Profil montré aux autres joueurs du salon : sans identifiant de compte ni réglages de sécurité.
+  getRoomProfile(userId) {
+    const user = this.getUserById(userId);
+    if (!user) return null;
+    const { id, hasRecoveryCode, ...profile } = user;
+    return profile;
+  }
+
   getUserById(userId) {
     if (!userId || typeof userId !== 'string') return null;
     const user = this.accounts.get(userId);
@@ -719,7 +727,10 @@ class AccountManager {
       .filter(u => key !== 'accuracy' || (u.stats?.totalAnswers || 0) >= MIN_ANSWERS_FOR_ACCURACY)
       .sort((a, b) => valueOf(b) - valueOf(a) || (b.progression?.xp || 0) - (a.progression?.xp || 0))
       .slice(0, safeLimit)
-      .map((u, idx) => ({ rank: idx + 1, ...this.publicSummary(u) }));
+      .map((u, idx) => {
+        const { id, ...summary } = this.publicSummary(u);
+        return { rank: idx + 1, ...summary };
+      });
   }
 
   // Résumé public d'un compte (classements, amis) : aucune donnée sensible.

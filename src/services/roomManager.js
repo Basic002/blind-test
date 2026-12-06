@@ -154,7 +154,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'fusee',
       desc: 'Vitesse de réponse moyenne éclair',
       value: `${(bestAvgSpeed / 1000).toFixed(2)}s moy.`,
-      player: { id: bestSpeedPlayer.id || '', userId: bestSpeedPlayer.userId || null, nickname: bestSpeedPlayer.nickname, avatar: bestSpeedPlayer.avatar }
+      player: { id: bestSpeedPlayer.id || '', isRegistered: Boolean(bestSpeedPlayer.userId), nickname: bestSpeedPlayer.nickname, avatar: bestSpeedPlayer.avatar }
     });
   }
 
@@ -165,7 +165,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'sniper',
       desc: 'Précision chirurgicale sur les manches',
       value: `${Math.round(bestSniperRatio * 100)}% de réussite`,
-      player: { id: bestSniperPlayer.id || '', userId: bestSniperPlayer.userId || null, nickname: bestSniperPlayer.nickname, avatar: bestSniperPlayer.avatar }
+      player: { id: bestSniperPlayer.id || '', isRegistered: Boolean(bestSniperPlayer.userId), nickname: bestSniperPlayer.nickname, avatar: bestSniperPlayer.avatar }
     });
   }
 
@@ -176,7 +176,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'eclair',
       desc: 'Bonne réponse la plus rapide de la partie',
       value: `${(fastestAnswerTime / 1000).toFixed(2)}s chrono`,
-      player: { id: fastestAnswerPlayer.id || '', userId: fastestAnswerPlayer.userId || null, nickname: fastestAnswerPlayer.nickname, avatar: fastestAnswerPlayer.avatar }
+      player: { id: fastestAnswerPlayer.id || '', isRegistered: Boolean(fastestAnswerPlayer.userId), nickname: fastestAnswerPlayer.nickname, avatar: fastestAnswerPlayer.avatar }
     });
   }
 
@@ -187,7 +187,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'incendiaire',
       desc: 'Plus longue série de bonnes réponses',
       value: `Série de ${highestStreak}`,
-      player: { id: bestStreakPlayer.id || '', userId: bestStreakPlayer.userId || null, nickname: bestStreakPlayer.nickname, avatar: bestStreakPlayer.avatar }
+      player: { id: bestStreakPlayer.id || '', isRegistered: Boolean(bestStreakPlayer.userId), nickname: bestStreakPlayer.nickname, avatar: bestStreakPlayer.avatar }
     });
   }
 
@@ -198,7 +198,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'tortue',
       desc: 'A validé in extremis au buzzer',
       value: `${mostLateCount} fois in extremis`,
-      player: { id: mostLatePlayer.id || '', userId: mostLatePlayer.userId || null, nickname: mostLatePlayer.nickname, avatar: mostLatePlayer.avatar }
+      player: { id: mostLatePlayer.id || '', isRegistered: Boolean(mostLatePlayer.userId), nickname: mostLatePlayer.nickname, avatar: mostLatePlayer.avatar }
     });
   }
 
@@ -209,7 +209,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'chat_noir',
       desc: 'Le joueur qui n\'a vraiment pas eu de chance',
       value: `${mostWrongCount} erreurs`,
-      player: { id: mostWrongPlayer.id || '', userId: mostWrongPlayer.userId || null, nickname: mostWrongPlayer.nickname, avatar: mostWrongPlayer.avatar }
+      player: { id: mostWrongPlayer.id || '', isRegistered: Boolean(mostWrongPlayer.userId), nickname: mostWrongPlayer.nickname, avatar: mostWrongPlayer.avatar }
     });
   }
 
@@ -753,7 +753,8 @@ class RoomManager {
   getPlayersList(room) {
     return Array.from(room.players.values()).map(p => ({
       id: p.id,
-      userId: p.userId || null,
+      // Les identifiants de compte ne sont jamais diffusés aux autres joueurs.
+      isRegistered: Boolean(p.userId),
       nickname: p.nickname,
       avatar: p.avatar,
       score: p.score,
@@ -1476,7 +1477,6 @@ class RoomManager {
       }
       return {
         id: p.id,
-        userId: p.userId || null,
         nickname: p.nickname,
         avatar: p.avatar,
         teamId: p.teamId || null,

@@ -38,7 +38,7 @@ async function run() {
 
   const selfie = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
   accountManager.updateAvatar(account.user.id, selfie);
-  const publicEntry = accountManager.getLeaderboard('xp', 1000).find(p => p.id === account.user.id);
+  const publicEntry = accountManager.getLeaderboard('xp', 1000).find(p => p.username === account.user.username);
   assert(publicEntry && !publicEntry.avatar.startsWith('data:'), 'Le selfie ne doit pas être publié dans le classement global');
   const own = accountManager.getFriends(account.user.id).friends.find(f => f.isMe);
   assert(own.avatar === selfie, 'Le joueur voit toujours sa propre photo dans sa liste d\'amis');

@@ -182,7 +182,7 @@ async function runAccountTests() {
   console.log('   ✅ Impossible de rejoindre au nom d\'un autre compte sans son jeton.');
 
   const profileData = await new Promise(r => {
-    p1.emit('get_profile', { userId: regResult.user.id });
+    p1.emit('get_profile', { token: regResult.token });
     p1.on('profile_data', r);
   });
 

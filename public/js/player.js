@@ -1215,7 +1215,7 @@ function openProfileModal() {
   syncAvatarPickersUI(activeAv);
 
   if (currentUser) {
-    socket.emit('get_profile', { userId: currentUser.id });
+    socket.emit('get_profile', { token: authToken });
   } else {
     document.getElementById('profile-avatar').innerHTML = renderAvatar(selectedAvatar, 54);
     document.getElementById('profile-username').textContent = document.getElementById('input-nickname').value || 'Invité';
@@ -1316,6 +1316,8 @@ window.addEventListener('keydown', (e) => {
 });
 
 socket.on('profile_data', (data) => {
+  // Seul son propre profil est demandé depuis la manette.
+  if (!data || data.playerId || !data.user) return;
   const user = data.user;
   const achievements = data.achievements || [];
 
