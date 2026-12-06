@@ -276,7 +276,8 @@ function renderAvatar(avatarKeyOrEmoji, size = 32, className = '', style = '') {
   }
 
   const cleanKey = String(avatarKeyOrEmoji).trim();
-  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(cleanKey) || cleanKey.startsWith('blob:')) {
+  // Photo encodée, photo locale, ou lien court vers la photo d'un joueur (/api/avatar/<empreinte>).
+  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(cleanKey) || cleanKey.startsWith('blob:') || /^\/api\/avatar\/[a-f0-9]{32}$/.test(cleanKey)) {
     const escaped = cleanKey.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     return `<img src="${escaped}" alt="avatar" referrerpolicy="no-referrer" class="avatar-photo ${className}" style="width:${size}px;height:${size}px;min-width:${size}px;min-height:${size}px;border-radius:50%;object-fit:cover;display:inline-block;vertical-align:middle;box-shadow:0 2px 8px rgba(0,0,0,0.3);border:2px solid rgba(255,255,255,0.3);${style}" />`;
   }

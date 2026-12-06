@@ -10,9 +10,10 @@ const { ACHIEVEMENTS } = require('./config/achievements');
 const { LEVELS } = require('./config/levels');
 const RoomManager = require('./services/roomManager');
 const accountManager = require('./services/accountManager');
-const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, accountActionLimiter } = require('./middleware/rateLimiter');
+const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter } = require('./middleware/rateLimiter');
+const { getPhoto } = require('./utils/avatarStore');
 const { getFreshTrackPreview, searchPlaylists } = require('./services/deezerService');
-const { getClientIp, TRUST_PROXY } = require('./utils/clientIp');
+const { getClientIp, rateLimitKey, TRUST_PROXY } = require('./utils/clientIp');
 
 const app = express();
 // Un seul proxy de confiance (nginx, Caddy...) : req.ip prend l'adresse qu'il a ajoutée.
@@ -260,6 +261,16 @@ const { Readable } = require('stream');
 
 // Extrait d'un morceau d'une partie en cours, désigné par un jeton opaque : ce n'est plus
 // un relais ouvert vers Deezer, et le lien ne révèle pas quel morceau est joué.
+// Photo d'un joueur, par son empreinte (voir utils/avatarStore). Contenu immuable : le
+// navigateur la garde en cache et ne la télécharge qu'une fois.
+app.get('/api/avatar/:hash', (req, res) => {
+  const photo = getPhoto(req.params.hash);
+  if (!photo) return res.status(404).end();
+  res.setHeader('Content-Type', photo.type);
+  res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
+  res.send(photo.body);
+});
+
 app.get('/api/audio/:token', async (req, res) => {
   try {
     const trackId = roomManager.resolveAudioToken(req.params.token);
@@ -369,6 +380,8 @@ io.on('connection', (socket) => {
   // dans un gestionnaire ne doit jamais arrêter le serveur. Socket.IO appelle les gestionnaires
   // hors de tout try/catch : une exception non rattrapée tuerait le processus Node.
   const socketIp = () => getClientIp(socket.handshake.headers, socket.handshake.address);
+  // Clé des limiteurs : adresse IPv4 ou bloc /64 IPv6.
+  const rateIp = () => rateLimitKey(socketIp());
 
   // Anti-rafale par socket pour les actions qui rediffusent la liste complète des joueurs
   // (avec leurs photos) à tout le salon : sans limite, quelques messages par seconde
@@ -395,7 +408,7 @@ io.on('connection', (socket) => {
     try {
       // Un écran hôte n'ouvre qu'un salon à la fois, et la création est limitée par appareil.
       if (roomManager.getRoomBySocket(socket.id)) throw new Error('Un salon est déjà ouvert sur cet écran.');
-      const rateCheck = roomLimiter.isAllowed(`rooms:${socketIp()}`);
+      const rateCheck = roomLimiter.isAllowed(`rooms:${rateIp()}`);
       if (!rateCheck.allowed) throw new Error(rateCheck.message);
       const room = roomManager.createRoom(socket.id);
       socket.join(room.code);
@@ -436,7 +449,7 @@ io.on('connection', (socket) => {
   on('auth_register', async (data) => {
     try {
       const clientIp = getClientIp(socket.handshake.headers, socket.handshake.address);
-      const rateCheck = registerLimiter.isAllowed(`register:${clientIp}`);
+      const rateCheck = registerLimiter.isAllowed(`register:${rateLimitKey(clientIp)}`);
       if (!rateCheck.allowed) {
         return socket.emit('auth_error', { message: rateCheck.message });
       }
@@ -451,7 +464,7 @@ io.on('connection', (socket) => {
   on('auth_login', async (data) => {
     try {
       const clientIp = getClientIp(socket.handshake.headers, socket.handshake.address);
-      const rateCheck = authLimiter.isAllowed(`login:${clientIp}`);
+      const rateCheck = authLimiter.isAllowed(`login:${rateLimitKey(clientIp)}`);
       if (!rateCheck.allowed) {
         return socket.emit('auth_error', { message: rateCheck.message });
       }
@@ -525,9 +538,11 @@ io.on('connection', (socket) => {
   });
 
   on('join_room', (payload) => {
-    const failKey = `join:${socketIp()}`;
+    const failKey = `join:${rateIp()}`;
+    const joinKey = `joins:${rateIp()}`;
     try {
       if (joinFailLimiter.isBlocked(failKey)) throw new Error(joinFailLimiter.message);
+      if (joinLimiter.isBlocked(joinKey)) throw new Error(joinLimiter.message);
       const { roomCode, nickname, avatar, token, deviceId } = payload || {};
       const current = roomManager.getRoomBySocket(socket.id);
       if (current && typeof roomCode === 'string' && current.code === roomCode.toUpperCase().trim()) {
@@ -543,6 +558,7 @@ io.on('connection', (socket) => {
         ip: socketIp()
       });
       socket.join(room.code);
+      joinLimiter.isAllowed(joinKey);
 
       socket.emit('join_success', {
         roomCode: room.code,
@@ -556,8 +572,8 @@ io.on('connection', (socket) => {
       });
 
       roomManager.emitToHost(room, 'player_joined', {
-        // Sans le jeton de reconnexion ni l'identifiant de compte du joueur.
-        player: { ...player, reconnectToken: undefined, userId: undefined, isRegistered: Boolean(player.userId) },
+        // Liste blanche des champs : ni jeton de reconnexion, ni identifiant de compte.
+        player: roomManager.publicPlayer(room, player),
         players: roomManager.getPlayersList(room),
         teamScores: roomManager.getTeamScores(room)
       });
@@ -570,7 +586,7 @@ io.on('connection', (socket) => {
   // Partie sans écran hôte : le salon est créé depuis un téléphone, qui en devient le chef.
   on('create_room_hostless', async (payload) => {
     try {
-      const rateCheck = roomLimiter.isAllowed(`rooms:${socketIp()}`);
+      const rateCheck = roomLimiter.isAllowed(`rooms:${rateIp()}`);
       if (!rateCheck.allowed) throw new Error(rateCheck.message);
       if (roomManager.getRoomBySocket(socket.id)) throw new Error('Tu es déjà dans un salon.');
 

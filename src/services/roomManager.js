@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { getTracksForTheme, getFreshTrackPreview, getCachedTrackCover } = require('./deezerService');
 const { THEMES } = require('../config/themes');
 const { sanitizeAvatar } = require('../utils/sanitize');
+const { publicAvatar } = require('../utils/avatarStore');
 const {
   shuffleArray,
   getTrackCategory,
@@ -55,6 +56,9 @@ function cleanDeviceId(deviceId) {
 
 // Nombre maximal de salons ouverts en même temps sur le serveur (protection mémoire).
 const MAX_ROOMS = 1000;
+
+// Joueurs par salon : au-delà, chaque mise à jour de la liste (envoyée à tous) devient trop lourde.
+const MAX_PLAYERS_PER_ROOM = 40;
 
 // Mode Mix : alterne les thèmes d'une manche à l'autre (tourniquet sur un ordre tiré au sort).
 function pickMixTracks(tracks, count) {
@@ -171,7 +175,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'fusee',
       desc: 'Vitesse de réponse moyenne éclair',
       value: `${(bestAvgSpeed / 1000).toFixed(2)}s moy.`,
-      player: { id: bestSpeedPlayer.id || '', isRegistered: Boolean(bestSpeedPlayer.userId), nickname: bestSpeedPlayer.nickname, avatar: bestSpeedPlayer.avatar }
+      player: { id: bestSpeedPlayer.id || '', isRegistered: Boolean(bestSpeedPlayer.userId), nickname: bestSpeedPlayer.nickname, avatar: publicAvatar(bestSpeedPlayer.avatar) }
     });
   }
 
@@ -182,7 +186,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'sniper',
       desc: 'Précision chirurgicale sur les manches',
       value: `${Math.round(bestSniperRatio * 100)}% de réussite`,
-      player: { id: bestSniperPlayer.id || '', isRegistered: Boolean(bestSniperPlayer.userId), nickname: bestSniperPlayer.nickname, avatar: bestSniperPlayer.avatar }
+      player: { id: bestSniperPlayer.id || '', isRegistered: Boolean(bestSniperPlayer.userId), nickname: bestSniperPlayer.nickname, avatar: publicAvatar(bestSniperPlayer.avatar) }
     });
   }
 
@@ -193,7 +197,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'eclair',
       desc: 'Bonne réponse la plus rapide de la partie',
       value: `${(fastestAnswerTime / 1000).toFixed(2)}s chrono`,
-      player: { id: fastestAnswerPlayer.id || '', isRegistered: Boolean(fastestAnswerPlayer.userId), nickname: fastestAnswerPlayer.nickname, avatar: fastestAnswerPlayer.avatar }
+      player: { id: fastestAnswerPlayer.id || '', isRegistered: Boolean(fastestAnswerPlayer.userId), nickname: fastestAnswerPlayer.nickname, avatar: publicAvatar(fastestAnswerPlayer.avatar) }
     });
   }
 
@@ -204,7 +208,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'incendiaire',
       desc: 'Plus longue série de bonnes réponses',
       value: `Série de ${highestStreak}`,
-      player: { id: bestStreakPlayer.id || '', isRegistered: Boolean(bestStreakPlayer.userId), nickname: bestStreakPlayer.nickname, avatar: bestStreakPlayer.avatar }
+      player: { id: bestStreakPlayer.id || '', isRegistered: Boolean(bestStreakPlayer.userId), nickname: bestStreakPlayer.nickname, avatar: publicAvatar(bestStreakPlayer.avatar) }
     });
   }
 
@@ -215,7 +219,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'tortue',
       desc: 'A validé in extremis au buzzer',
       value: `${mostLateCount} fois in extremis`,
-      player: { id: mostLatePlayer.id || '', isRegistered: Boolean(mostLatePlayer.userId), nickname: mostLatePlayer.nickname, avatar: mostLatePlayer.avatar }
+      player: { id: mostLatePlayer.id || '', isRegistered: Boolean(mostLatePlayer.userId), nickname: mostLatePlayer.nickname, avatar: publicAvatar(mostLatePlayer.avatar) }
     });
   }
 
@@ -226,7 +230,7 @@ function calculateAwards(room, finalLeaderboard) {
       icon: 'chat_noir',
       desc: 'Le joueur qui n\'a vraiment pas eu de chance',
       value: `${mostWrongCount} erreurs`,
-      player: { id: mostWrongPlayer.id || '', isRegistered: Boolean(mostWrongPlayer.userId), nickname: mostWrongPlayer.nickname, avatar: mostWrongPlayer.avatar }
+      player: { id: mostWrongPlayer.id || '', isRegistered: Boolean(mostWrongPlayer.userId), nickname: mostWrongPlayer.nickname, avatar: publicAvatar(mostWrongPlayer.avatar) }
     });
   }
 
@@ -453,6 +457,9 @@ class RoomManager {
     const ip = typeof origin.ip === 'string' ? origin.ip : null;
     if (this.isKicked(room, cleanNick, userId, deviceId, ip)) {
       throw new Error('Tu as été exclu de ce salon par l\'hôte.');
+    }
+    if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
+      throw new Error(`Ce salon est complet (${MAX_PLAYERS_PER_ROOM} joueurs au maximum).`);
     }
     for (const player of room.players.values()) {
       if (player.nickname.toLowerCase() === cleanNick.toLowerCase()) {
@@ -773,13 +780,14 @@ class RoomManager {
     });
   }
 
-  getPlayersList(room) {
-    return Array.from(room.players.values()).map(p => ({
+  // Fiche d'un joueur telle que la voient les autres appareils : liste blanche des champs
+  // (jamais de jeton de reconnexion ni d'identifiant de compte), photo remplacée par un lien.
+  publicPlayer(room, p) {
+    return {
       id: p.id,
-      // Les identifiants de compte ne sont jamais diffusés aux autres joueurs.
       isRegistered: Boolean(p.userId),
       nickname: p.nickname,
-      avatar: p.avatar,
+      avatar: publicAvatar(p.avatar),
       score: p.score,
       streak: p.streak,
       level: p.level || 1,
@@ -788,8 +796,15 @@ class RoomManager {
       hasAnswered: p.hasAnswered,
       lives: p.lives !== undefined ? p.lives : (room.settings.survivalLives || 3),
       isEliminated: Boolean(p.isEliminated),
-      teamId: p.teamId || 'red'
-    })).sort((a, b) => {
+      teamId: p.teamId || 'red',
+      connected: p.connected !== false,
+      pendingNextRound: Boolean(p.pendingNextRound),
+      joinedMidGame: Boolean(p.joinedMidGame)
+    };
+  }
+
+  getPlayersList(room) {
+    return Array.from(room.players.values()).map(p => this.publicPlayer(room, p)).sort((a, b) => {
       if (room.settings.gameMode === 'survival') {
         if (a.isEliminated !== b.isEliminated) {
           return a.isEliminated ? 1 : -1;
@@ -1509,7 +1524,7 @@ class RoomManager {
       return {
         id: p.id,
         nickname: p.nickname,
-        avatar: p.avatar,
+        avatar: publicAvatar(p.avatar),
         teamId: p.teamId || null,
         scores,
         finalScore: p.score

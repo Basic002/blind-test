@@ -15,4 +15,18 @@ function getClientIp(headers, remoteAddress) {
   return remoteAddress || 'unknown';
 }
 
-module.exports = { getClientIp, TRUST_PROXY };
+// Clé utilisée par les limiteurs de débit : l'adresse IPv4, ou le préfixe /64 d'une adresse IPv6.
+function rateLimitKey(ip) {
+  if (typeof ip !== 'string' || !ip) return 'unknown';
+  const addr = ip.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '').split('%')[0];
+  if (!addr.includes(':')) return addr;
+  const [head, tail = ''] = addr.toLowerCase().split('::');
+  const left = head ? head.split(':') : [];
+  const right = addr.includes('::') && tail ? tail.split(':') : [];
+  const groups = addr.includes('::')
+    ? [...left, ...new Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
+    : left;
+  return groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
+
+module.exports = { getClientIp, rateLimitKey, TRUST_PROXY };

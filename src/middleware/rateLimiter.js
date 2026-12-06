@@ -1,4 +1,4 @@
-const { getClientIp } = require('../utils/clientIp');
+const { getClientIp, rateLimitKey } = require('../utils/clientIp');
 
 class SimpleRateLimiter {
   constructor(windowMs = 60000, maxAttempts = 10, message = 'Trop de requêtes, veuillez réessayer plus tard.') {
@@ -54,7 +54,7 @@ class SimpleRateLimiter {
   // keyPrefix permet de partager le compteur avec l'équivalent Socket.IO (ex. « login »).
   middleware(keyPrefix) {
     return (req, res, next) => {
-      const ip = getClientIp(req.headers, req.socket?.remoteAddress);
+      const ip = rateLimitKey(getClientIp(req.headers, req.socket?.remoteAddress));
       const key = `${keyPrefix || req.path}:${ip}`;
       const check = this.isAllowed(key);
       if (!check.allowed) {
@@ -103,6 +103,13 @@ const roomLimiter = new SimpleRateLimiter(
   'Trop de salons créés depuis cet appareil. Patiente quelques minutes.'
 );
 
+// Arrivées réussies dans un salon : un seul appareil ne peut pas remplir un salon de faux joueurs.
+const joinLimiter = new SimpleRateLimiter(
+  60 * 1000,
+  30,
+  'Trop d\'arrivées depuis cette adresse. Patiente une minute.'
+);
+
 // Codes de salon erronés : empêche de deviner les codes des salons en cours.
 const joinFailLimiter = new SimpleRateLimiter(
   60 * 1000,
@@ -115,6 +122,7 @@ module.exports = {
   roomLimiter,
   accountActionLimiter,
   joinFailLimiter,
+  joinLimiter,
   authLimiter,
   registerLimiter,
   searchLimiter
