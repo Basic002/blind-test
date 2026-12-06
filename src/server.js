@@ -189,6 +189,8 @@ app.post('/api/auth/delete-account', accountActionLimiter.middleware('account'),
     await accountManager.deleteAccount(user.id, (req.body || {}).password);
     // Le joueur peut finir la partie en cours, mais comme invité : plus rien n'est enregistré.
     roomManager.forgetAccount(user.id);
+    // Le classement en cache ne doit plus afficher le compte.
+    leaderboardCache.clear();
     res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -225,7 +227,7 @@ app.get('/api/leaderboard', (req, res) => {
     cached = { at: Date.now(), players: accountManager.getLeaderboard(sort, 20) };
     leaderboardCache.set(sort, cached);
   }
-  res.setHeader('Cache-Control', 'public, max-age=15');
+  res.setHeader('Cache-Control', 'private, max-age=15');
   res.json({ sort, players: cached.players });
 });
 

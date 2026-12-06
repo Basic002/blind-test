@@ -40,17 +40,18 @@
       <h3>En jouant comme invité</h3>
       <ul>
         <li><strong>Données :</strong> pseudo, avatar (icône ou selfie), réponses et scores de la partie.</li>
-        <li><strong>Conservation :</strong> uniquement en mémoire, le temps du salon. Tout est effacé à la fermeture du salon ; rien n'est écrit sur le disque.</li>
+        <li><strong>Données techniques :</strong> l'adresse IP de ton appareil et l'identifiant aléatoire de ton navigateur (voir plus bas). Ils servent uniquement à faire respecter l'exclusion d'un joueur par l'hôte et à limiter les abus (nombre de tentatives, de salons créés).</li>
+        <li><strong>Conservation :</strong> uniquement en mémoire, le temps du salon. Tout est effacé à la fermeture du salon ; rien n'est écrit sur le disque. Les compteurs anti-abus liés à ton adresse s'effacent seuls au bout de quelques minutes.</li>
         <li><strong>Visibilité :</strong> les joueurs du même salon voient ton pseudo, ton avatar et ton score.</li>
       </ul>
 
       <h3>Avec un compte</h3>
       <ul>
-        <li><strong>Données :</strong> pseudo, mot de passe (stocké uniquement sous forme d'empreinte scrypt salée, jamais en clair), avatar ou selfie, statistiques de jeu, niveau, succès, liste d'amis, dates de création et de dernière connexion, empreintes des sessions et du code de secours.</li>
+        <li><strong>Données :</strong> pseudo, mot de passe (stocké uniquement sous forme d'empreinte salée, jamais en clair : scrypt, ou PBKDF2 pour les comptes anciens jusqu'à leur prochaine connexion), avatar ou selfie, statistiques de jeu (par thème, meilleure série, réponse la plus rapide…), niveau, succès et leurs dates, liste d'amis, dates de création, de dernière connexion, de changement de mot de passe et de création du code de secours, empreintes des sessions et du code de secours.</li>
         <li><strong>Finalité :</strong> garder ta progression d'une partie à l'autre, le classement et les amis. Base légale : l'exécution du service que tu demandes en créant un compte ; pour le selfie, ton choix de l'utiliser (tu peux le remplacer par une icône à tout moment).</li>
         <li><strong>Conservation :</strong> jusqu'à la suppression du compte. Les sessions expirent au bout de 30 jours.</li>
-        <li><strong>Visibilité :</strong> le classement global, consultable par tous, affiche ton pseudo, ton niveau et tes statistiques, avec une icône à la place de ta photo. Ton selfie n'est visible que par toi, tes amis mutuels et les joueurs de ton salon.</li>
-        <li><strong>Sécurité :</strong> mots de passe hachés, sessions révocables, limitation des tentatives de connexion, fichier de comptes lisible par le seul serveur.</li>
+        <li><strong>Visibilité :</strong> le classement global, consultable par tous, affiche ton pseudo, ton niveau et tes statistiques, avec une icône à la place de ta photo. Ton selfie n'est visible que par toi, tes amis mutuels et les joueurs de ton salon. Pendant une partie, les joueurs de ton salon peuvent ouvrir ta fiche : pseudo, avatar, niveau, statistiques détaillées, succès et date de création du compte.</li>
+        <li><strong>Sécurité :</strong> mots de passe hachés, sessions révocables, limitation des tentatives de connexion. Le fichier des comptes est enregistré sur l'ordinateur ou le serveur de l'organisateur ; sous Linux et macOS, il n'est lisible que par le compte qui fait tourner le serveur.</li>
       </ul>
 
       <h3>Services tiers</h3>
@@ -71,7 +72,7 @@
         <li>un identifiant aléatoire d'appareil, qui sert uniquement à empêcher un joueur exclu de revenir dans le même salon ;</li>
         <li>de quoi te reconnecter à ta partie après une coupure.</li>
       </ul>
-      <p>Ces informations restent sur ton appareil. Tu peux les effacer à tout moment depuis les réglages de ton navigateur.</p>
+      <p>Ces informations restent sur ton appareil, à une exception près : l'identifiant d'appareil est envoyé au serveur quand tu rejoins un salon, et gardé en mémoire le temps du salon. Tu peux tout effacer à tout moment depuis les réglages de ton navigateur.</p>
     </section>
 
     <section id="droits">
@@ -79,7 +80,7 @@
       <p>Conformément au RGPD, tu disposes d'un droit d'accès, de rectification, d'effacement, de limitation, d'opposition et de portabilité de tes données.</p>
       <ul>
         <li><strong>Accès et rectification :</strong> ton profil affiche toutes tes données de jeu ; tu peux changer ton avatar et ton mot de passe depuis le profil.</li>
-        <li><strong>Effacement :</strong> « Supprimer mon compte », dans ton profil, efface immédiatement et définitivement toutes les données du compte.</li>
+        <li><strong>Effacement :</strong> « Supprimer mon compte », dans ton profil, efface aussitôt et définitivement toutes les données du compte : profil, statistiques, sessions, présence dans les listes d'amis, et ta photo sur les écrans du salon où tu joues. Si le fichier des comptes a été un jour endommagé, une copie de secours peut subsister au plus 30 jours sur le serveur avant d'être effacée.</li>
         <li><strong>Autres demandes :</strong> adresse-toi à la personne qui héberge le serveur, ou à l'éditeur via le dépôt GitHub.</li>
       </ul>
       <p>Tu peux aussi introduire une réclamation auprès de la CNIL (<a href="https://www.cnil.fr" rel="noopener noreferrer">cnil.fr</a>).</p>

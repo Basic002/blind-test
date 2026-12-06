@@ -422,11 +422,23 @@ class RoomManager {
   }
 
   // Compte supprimé : ses manettes encore en jeu continuent comme invitées (aucune
-  // statistique ni XP ne sera plus enregistrée pour ce compte).
+  // statistique ni XP ne sera plus enregistrée pour ce compte), et sa photo disparaît
+  // aussitôt des écrans du salon.
   forgetAccount(userId) {
     for (const room of this.rooms.values()) {
+      let changed = false;
       for (const player of room.players.values()) {
-        if (player.userId === userId) player.userId = null;
+        if (player.userId !== userId) continue;
+        player.userId = null;
+        if (typeof player.avatar === 'string' && player.avatar.startsWith('data:')) player.avatar = 'fox';
+        changed = true;
+      }
+      if (changed) {
+        this.io.to(room.code).emit('lobby_update', {
+          players: this.getPlayersList(room),
+          teamScores: this.getTeamScores(room),
+          settings: room.settings
+        });
       }
     }
   }

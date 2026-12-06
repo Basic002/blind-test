@@ -111,6 +111,7 @@ class AccountManager {
           console.error(`Fichier de comptes illisible, copie conservée dans ${backup}`);
           data = [];
         }
+        this.purgeOldBackups();
         if (Array.isArray(data)) {
           for (const acc of data) {
             this.accounts.set(acc.id, acc);
@@ -179,6 +180,21 @@ class AccountManager {
   }
 
   // Écriture immédiate et synchrone, utilisée à l'arrêt du serveur.
+  // Copies d'un fichier de comptes illisible : gardées 30 jours pour une éventuelle
+  // réparation, puis effacées (elles peuvent contenir des comptes supprimés depuis).
+  purgeOldBackups() {
+    try {
+      const prefix = `${path.basename(ACCOUNTS_FILE)}.corrompu-`;
+      for (const name of fs.readdirSync(DATA_DIR)) {
+        if (!name.startsWith(prefix)) continue;
+        const stamp = Number(name.slice(prefix.length));
+        if (Number.isFinite(stamp) && Date.now() - stamp > 30 * 24 * 60 * 60 * 1000) {
+          fs.unlinkSync(path.join(DATA_DIR, name));
+        }
+      }
+    } catch (err) {}
+  }
+
   flushStorageSync() {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
@@ -548,7 +564,12 @@ class AccountManager {
         other.friends = other.friends.filter(id => id !== userId);
       }
     }
+    this.clearLoginFailures(user.username.toLowerCase());
+    this.loginFailures.delete(`action:${userId}`);
+    // Écrit tout de suite sur le disque : un arrêt du serveur juste après ne fait pas
+    // réapparaître le compte.
     this.saveStorage();
+    this.flushStorageSync();
     return true;
   }
 

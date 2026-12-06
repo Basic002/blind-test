@@ -135,9 +135,13 @@ async function run() {
   const room = await once(host, 'room_created');
   const phone = io(BASE, { reconnection: false });
   await once(phone, 'connect');
-  phone.emit('join_room', { roomCode: room.roomCode, nickname: 'Supprime', avatar: 'fox', token });
+  const selfie = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
+  phone.emit('join_room', { roomCode: room.roomCode, nickname: 'Supprime', avatar: selfie, token });
   const joined = await once(phone, 'join_success');
   assert(joined.player.userId === loggedIn.user.id, 'Le joueur est rattaché à son compte avant la suppression');
+  const boardBefore = await request('GET', '/api/leaderboard?sort=xp');
+  assert(boardBefore.data.players.some(p => p.username === name), 'Le compte figure au classement (mis en cache) avant la suppression');
+  const lobbyAfterDelete = once(phone, 'lobby_update');
 
   const delWrong = await request('POST', '/api/auth/delete-account', { token, body: { password: 'mauvais' } });
   assert(delWrong.status === 400, 'La suppression exige le mot de passe');
@@ -148,6 +152,13 @@ async function run() {
   try { await accountManager.login(name, 'troisiemeMotDePasse'); } catch (err) { deletedLogin = err.message; }
   assert(deletedLogin, 'On ne peut plus se connecter au compte supprimé');
   assert(!accountManager.getLeaderboard('xp', 1000).some(p => p.username === name), 'Le compte disparaît du classement');
+  const boardAfter = await request('GET', '/api/leaderboard?sort=xp');
+  assert(!boardAfter.data.players.some(p => p.username === name), 'Le classement en cache ne montre plus le compte supprimé');
+  const fileData = require('fs').readFileSync(require('path').join(process.env.MELOVIX_DATA_DIR, 'accounts.json'), 'utf8');
+  assert(!fileData.includes(loggedIn.user.id), 'Le compte supprimé est effacé du disque immédiatement');
+  const lobbyNow = await lobbyAfterDelete;
+  const mine = lobbyNow.players.find(p => p.nickname === 'Supprime');
+  assert(mine && mine.avatar === 'fox' && !mine.isRegistered, 'La photo du compte supprimé disparaît des écrans du salon');
   assert(!accountManager.getFriends(friend.user.id).friends.some(f => f.username === name), 'Le compte disparaît des listes d\'amis');
   const again = await accountManager.register(name, 'nouveauCompte123', 'fox');
   assert(again.user.id !== loggedIn.user.id, 'Le pseudo est de nouveau libre');
