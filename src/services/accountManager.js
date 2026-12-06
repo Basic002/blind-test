@@ -33,6 +33,31 @@ const MAX_SESSIONS_PER_USER = 5;
 const MAX_FRIENDS = 50;
 
 // Seule l'empreinte des jetons est stockée : une fuite de accounts.json ne permet pas de se connecter.
+// Code de secours : 16 caractères sans ambiguïté (pas de 0/O ni 1/I), soit 80 bits d'aléa.
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateRecoveryCode() {
+  let raw = '';
+  for (let i = 0; i < 16; i++) raw += RECOVERY_ALPHABET[crypto.randomInt(RECOVERY_ALPHABET.length)];
+  return raw.match(/.{4}/g).join('-');
+}
+
+function normalizeRecoveryCode(code) {
+  return typeof code === 'string' ? code.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+}
+
+function validateNewPassword(password, username) {
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`Le mot de passe doit faire au moins ${MIN_PASSWORD_LENGTH} caractères.`);
+  }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    throw new Error(`Le mot de passe ne peut pas dépasser ${MAX_PASSWORD_LENGTH} caractères.`);
+  }
+  if (COMMON_PASSWORDS.has(password.toLowerCase()) || password.toLowerCase() === String(username || '').toLowerCase()) {
+    throw new Error('Ce mot de passe est trop courant : choisis-en un autre.');
+  }
+}
+
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
@@ -214,6 +239,7 @@ class AccountManager {
       username: user.username,
       avatar: user.avatar,
       createdAt: user.createdAt,
+      hasRecoveryCode: Boolean(user.recoveryHash),
       stats: user.stats,
       progression: {
         xp: user.progression.xp,
@@ -239,15 +265,7 @@ class AccountManager {
       throw new Error('Le pseudo ne peut contenir que des lettres, chiffres, espaces, tirets et underscores.');
     }
 
-    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
-      throw new Error(`Le mot de passe doit faire au moins ${MIN_PASSWORD_LENGTH} caractères.`);
-    }
-    if (password.length > MAX_PASSWORD_LENGTH) {
-      throw new Error(`Le mot de passe ne peut pas dépasser ${MAX_PASSWORD_LENGTH} caractères.`);
-    }
-    if (COMMON_PASSWORDS.has(password.toLowerCase()) || password.toLowerCase() === cleanUsername.toLowerCase()) {
-      throw new Error('Ce mot de passe est trop courant : choisis-en un autre.');
-    }
+    validateNewPassword(password, cleanUsername);
 
     const cleanAvatar = sanitizeAvatar(avatar);
 
@@ -295,11 +313,14 @@ class AccountManager {
     this.accounts.set(id, user);
     this.usernameIndex.set(lower, id);
     const token = this.issueToken(user);
+    const recoveryCode = this.setRecoveryCode(user);
     this.saveStorage();
 
     return {
       user: this.sanitizeUser(user),
-      token
+      token,
+      // Affiché une seule fois : seule son empreinte est conservée.
+      recoveryCode
     };
   }
 
@@ -392,6 +413,109 @@ class AccountManager {
       user.sessions = user.sessions.filter(sess => !revoked.includes(sess.hash));
       this.saveStorage();
     }
+    return true;
+  }
+
+  // ===== Sécurité du compte =====
+  // Pas d'adresse e-mail dans Melovix : la réinitialisation passe par un code de secours,
+  // remis à l'inscription (ou régénéré depuis le profil) et utilisable une seule fois.
+  setRecoveryCode(user) {
+    const code = generateRecoveryCode();
+    user.recoveryHash = hashToken(normalizeRecoveryCode(code));
+    user.recoveryCreatedAt = Date.now();
+    return code;
+  }
+
+  // Vérifie le mot de passe d'un compte connecté (avec le même verrouillage que la connexion).
+  async checkPasswordForAction(user, password) {
+    const name = user.username.toLowerCase();
+    if (this.isLoginLocked(name)) {
+      throw new Error('Trop de tentatives sur ce compte. Réessaie dans 15 minutes.');
+    }
+    if (typeof password !== 'string' || password.length > MAX_PASSWORD_LENGTH || !(await this.verifyPassword(user, password))) {
+      this.recordLoginFailure(name);
+      throw new Error('Mot de passe actuel incorrect.');
+    }
+  }
+
+  // Nouveau mot de passe : toutes les sessions existantes sont révoquées (un éventuel
+  // voleur de session est déconnecté) et une nouvelle session est ouverte.
+  async applyNewPassword(user, newPassword) {
+    validateNewPassword(newPassword, user.username);
+    user.salt = crypto.randomBytes(16).toString('hex');
+    user.passwordHash = await this.hashPassword(newPassword, user.salt);
+    user.passwordAlgo = 'scrypt';
+    for (const sess of user.sessions || []) this.sessions.delete(sess.hash);
+    user.sessions = [];
+    user.passwordChangedAt = Date.now();
+    return this.issueToken(user);
+  }
+
+  async changePassword(userId, currentPassword, newPassword) {
+    const user = this.accounts.get(userId);
+    if (!user) throw new Error('Compte introuvable.');
+    await this.checkPasswordForAction(user, currentPassword);
+    if (currentPassword === newPassword) throw new Error('Le nouveau mot de passe doit être différent de l\'ancien.');
+    const token = await this.applyNewPassword(user, newPassword);
+    this.saveStorage();
+    return { user: this.sanitizeUser(user), token };
+  }
+
+  async regenerateRecoveryCode(userId, password) {
+    const user = this.accounts.get(userId);
+    if (!user) throw new Error('Compte introuvable.');
+    await this.checkPasswordForAction(user, password);
+    const recoveryCode = this.setRecoveryCode(user);
+    this.saveStorage();
+    return { recoveryCode };
+  }
+
+  hasRecoveryCode(userId) {
+    const user = this.accounts.get(userId);
+    return Boolean(user && user.recoveryHash);
+  }
+
+  // Mot de passe oublié : pseudo + code de secours. Même message d'erreur que le pseudo
+  // existe ou non, et même verrouillage que la connexion (10 essais en 15 minutes).
+  async resetPassword(username, recoveryCode, newPassword) {
+    if (typeof username !== 'string') throw new Error('Pseudo ou code de secours incorrect.');
+    const name = username.trim().toLowerCase();
+    if (this.isLoginLocked(name)) {
+      throw new Error('Trop de tentatives sur ce compte. Réessaie dans 15 minutes.');
+    }
+    const id = this.usernameIndex.get(name);
+    const user = id ? this.accounts.get(id) : null;
+    const given = Buffer.from(hashToken(normalizeRecoveryCode(recoveryCode)), 'hex');
+    const expected = Buffer.from(user && user.recoveryHash ? user.recoveryHash : hashToken(DUMMY_SALT), 'hex');
+    const codeOk = normalizeRecoveryCode(recoveryCode).length === 16 && crypto.timingSafeEqual(given, expected);
+    if (!user || !user.recoveryHash || !codeOk) {
+      this.recordLoginFailure(name);
+      throw new Error('Pseudo ou code de secours incorrect.');
+    }
+    const token = await this.applyNewPassword(user, newPassword);
+    // Code à usage unique : un nouveau code est remis.
+    const newRecoveryCode = this.setRecoveryCode(user);
+    this.loginFailures.delete(name);
+    user.lastLoginAt = Date.now();
+    this.saveStorage();
+    return { user: this.sanitizeUser(user), token, recoveryCode: newRecoveryCode };
+  }
+
+  // Suppression définitive (droit à l'effacement, RGPD) : compte, sessions, photo,
+  // statistiques, et présence dans les listes d'amis des autres joueurs.
+  async deleteAccount(userId, password) {
+    const user = this.accounts.get(userId);
+    if (!user) throw new Error('Compte introuvable.');
+    await this.checkPasswordForAction(user, password);
+    for (const sess of user.sessions || []) this.sessions.delete(sess.hash);
+    this.accounts.delete(userId);
+    this.usernameIndex.delete(user.username.toLowerCase());
+    for (const other of this.accounts.values()) {
+      if (Array.isArray(other.friends) && other.friends.includes(userId)) {
+        other.friends = other.friends.filter(id => id !== userId);
+      }
+    }
+    this.saveStorage();
     return true;
   }
 

@@ -1055,6 +1055,11 @@ if (inputSelfieAuth) {
 
 const btnAuthSubmit = document.getElementById('btn-auth-submit');
 
+// Nouveau compte : le code de secours n'est affiché qu'une fois (voir account.js).
+function showNewRecoveryCode(data) {
+  if (data && data.recoveryCode && window.melovixAccount) window.melovixAccount.showRecoveryCode(data.recoveryCode);
+}
+
 async function handleAuthSubmit() {
   const errEl = document.getElementById('auth-error-msg');
   if (errEl) {
@@ -1113,6 +1118,7 @@ async function handleAuthSubmit() {
     applyUserState(data.user);
     showToast('party', 'Connexion réussie', `Bienvenue ${data.user.username} !`);
     vibrate(60);
+    showNewRecoveryCode(data);
   } catch (err) {
     if (socket && socket.connected) {
       if (authFormMode === 'register') {
@@ -1162,6 +1168,7 @@ socket.on('auth_success', (data) => {
   applyUserState(data.user);
   showToast('party', 'Connexion réussie', `Bienvenue ${data.user.username} !`);
   vibrate(60);
+  showNewRecoveryCode(data);
 });
 
 socket.on('auth_error', (data) => {

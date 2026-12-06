@@ -3508,3 +3508,56 @@ summary:focus-visible,
 .hostless-sound { display: flex; align-items: center; justify-content: center; gap: 0.5rem; margin-top: 1rem; font-size: 0.88rem; font-weight: 600; color: var(--text-secondary, #cbd5e1); cursor: pointer; }
 .hostless-sound input { width: 18px; height: 18px; accent-color: var(--party-cyan, #38bdf8); }
 .leader-pause-btn { bottom: 5.5rem; right: 1rem; }
+/* ===== Sécurité du compte ===== */
+.account-security-box {
+  margin-top: 1.25rem;
+  padding: 1rem;
+  border-radius: 14px;
+  border: 2px solid var(--border-card);
+  background: rgba(255, 255, 255, 0.03);
+  text-align: left;
+}
+.account-security-title { font-size: 1.05rem; font-weight: 800; margin-bottom: 0.6rem; }
+.account-security-actions { display: flex; flex-direction: column; gap: 0.5rem; }
+.account-panel { display: flex; flex-direction: column; gap: 0.55rem; text-align: left; }
+.account-label { font-weight: 600; font-size: 0.76rem; color: var(--text-secondary); text-transform: uppercase; }
+.account-help { font-size: 0.85rem; color: var(--text-secondary); line-height: 1.45; margin: 0.15rem 0; }
+.account-warning { color: var(--party-gold); }
+.account-danger-text strong { color: var(--party-coral); }
+.account-btn { width: 100%; padding: 0.75rem; font-size: 0.92rem; }
+.account-btn-danger { background: rgba(255, 71, 102, 0.12); border: 2px solid var(--party-coral); color: #fff; }
+.account-btn-danger:hover { background: rgba(255, 71, 102, 0.25); }
+.account-error {
+  display: none;
+  color: var(--party-coral);
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 0.35rem 0.5rem;
+  background: rgba(255, 71, 102, 0.12);
+  border-radius: 8px;
+  border: 1px solid rgba(255, 71, 102, 0.3);
+}
+.account-recovery-code {
+  font-family: var(--font-mono);
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-align: center;
+  padding: 0.9rem 0.5rem;
+  border-radius: 12px;
+  border: 2px dashed var(--party-cyan);
+  color: #fff;
+  user-select: all;
+  word-break: break-all;
+}
+.account-link {
+  background: none;
+  border: none;
+  color: var(--party-cyan);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0.25rem;
+  align-self: center;
+}

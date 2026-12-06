@@ -363,6 +363,16 @@ class RoomManager {
     this.rooms.delete(room.code);
   }
 
+  // Compte supprimé : ses manettes encore en jeu continuent comme invitées (aucune
+  // statistique ni XP ne sera plus enregistrée pour ce compte).
+  forgetAccount(userId) {
+    for (const room of this.rooms.values()) {
+      for (const player of room.players.values()) {
+        if (player.userId === userId) player.userId = null;
+      }
+    }
+  }
+
   // Retire immédiatement un socket de son salon actuel (sans délai de reconnexion).
   // Utilisé avant de rejoindre ou de créer un autre salon : un même socket ne peut pas
   // rester « connecté » dans deux salons à la fois.

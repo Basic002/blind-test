@@ -88,6 +88,14 @@ const searchLimiter = new SimpleRateLimiter(
   'Trop de recherches, patiente quelques secondes.'
 );
 
+// Actions sensibles sur un compte (changer ou réinitialiser le mot de passe, code de secours,
+// suppression) : elles testent un secret, en plus du verrouillage par compte.
+const accountActionLimiter = new SimpleRateLimiter(
+  5 * 60 * 1000,
+  20,
+  'Trop de tentatives. Patiente quelques minutes avant de réessayer.'
+);
+
 // Création de salons (écran hôte et mode sans écran) : un salon coûte de la mémoire et un QR code.
 const roomLimiter = new SimpleRateLimiter(
   10 * 60 * 1000,
@@ -105,6 +113,7 @@ const joinFailLimiter = new SimpleRateLimiter(
 module.exports = {
   SimpleRateLimiter,
   roomLimiter,
+  accountActionLimiter,
   joinFailLimiter,
   authLimiter,
   registerLimiter,

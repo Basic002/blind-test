@@ -10,7 +10,7 @@ const { ACHIEVEMENTS } = require('./config/achievements');
 const { LEVELS } = require('./config/levels');
 const RoomManager = require('./services/roomManager');
 const accountManager = require('./services/accountManager');
-const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter } = require('./middleware/rateLimiter');
+const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, accountActionLimiter } = require('./middleware/rateLimiter');
 const { getFreshTrackPreview, searchPlaylists } = require('./services/deezerService');
 const { getClientIp, TRUST_PROXY } = require('./utils/clientIp');
 
@@ -144,6 +144,54 @@ app.post('/api/auth/logout', (req, res) => {
   const allDevices = Boolean(req.body && req.body.allDevices === true);
   accountManager.revokeToken(getBearerToken(req), { allDevices });
   res.json({ ok: true });
+});
+
+// ===== Sécurité du compte =====
+// Ces routes testent un mot de passe ou un code de secours : limite par IP dédiée, en plus
+// du verrouillage par compte (10 échecs en 15 minutes).
+app.post('/api/auth/password', accountActionLimiter.middleware('account'), async (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Non authentifié' });
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    res.json(await accountManager.changePassword(user.id, currentPassword, newPassword));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/recovery-code', accountActionLimiter.middleware('account'), async (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Non authentifié' });
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await accountManager.regenerateRecoveryCode(user.id, (req.body || {}).password));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/reset-password', accountActionLimiter.middleware('account'), async (req, res) => {
+  try {
+    const { username, recoveryCode, newPassword } = req.body || {};
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await accountManager.resetPassword(username, recoveryCode, newPassword));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/delete-account', accountActionLimiter.middleware('account'), async (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Non authentifié' });
+  try {
+    await accountManager.deleteAccount(user.id, (req.body || {}).password);
+    // Le joueur peut finir la partie en cours, mais comme invité : plus rien n'est enregistré.
+    roomManager.forgetAccount(user.id);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 app.get('/api/auth/me', (req, res) => {
