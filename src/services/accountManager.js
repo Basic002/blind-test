@@ -574,11 +574,12 @@ class AccountManager {
   }
 
   // Profil montré aux autres joueurs du salon : sans identifiant de compte ni réglages de sécurité.
+  // Liste blanche : un champ ajouté plus tard au compte n'est pas montré par défaut.
   getRoomProfile(userId) {
     const user = this.getUserById(userId);
     if (!user) return null;
-    const { id, hasRecoveryCode, ...profile } = user;
-    return profile;
+    const { username, avatar, createdAt, progression, stats, achievements } = user;
+    return { username, avatar, createdAt, progression, stats, achievements };
   }
 
   getUserById(userId) {

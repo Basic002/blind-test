@@ -60,6 +60,29 @@ async function run() {
   assert(!b.ok && /déjà/.test(b.data.message), 'Une seconde manette sur le même compte doit être refusée');
   console.log('✅ Un compte = une seule place par salon');
 
+  // Un invité qui ne répond jamais ne transforme pas une partie solo en victoire.
+  const RoomManager = require('../src/services/roomManager');
+  const fakeIo = { to: () => ({ emit() {} }), sockets: { sockets: new Map() } };
+  const manager = new RoomManager(fakeIo);
+  const farmer = await accountManager.register(`Fermier${suffix}`, 'motDePasseFermier', 'fox');
+  const playGame = (guestAnswers) => {
+    const r = manager.createRoom(`ecran-${Math.random()}`);
+    const { player: me } = manager.joinRoom(r.code, `moi-${Math.random()}`, 'Fermier', 'fox', farmer.user.id);
+    const { player: guest } = manager.joinRoom(r.code, `invite-${Math.random()}`, 'Figurant', 'fox');
+    me.score = 900;
+    me.gameStats.correctCount = 1;
+    guest.gameStats.wrongCount = guestAnswers;
+    r.gameTotalRounds = 1;
+    manager.endGame(r);
+  };
+  const winsBefore = accountManager.getUserById(farmer.user.id).stats.gamesWon || 0;
+  playGame(0);
+  assert((accountManager.getUserById(farmer.user.id).stats.gamesWon || 0) === winsBefore, 'Gagner contre un invité qui ne répond jamais ne compte pas');
+  playGame(1);
+  assert(accountManager.getUserById(farmer.user.id).stats.gamesWon === winsBefore + 1, 'Gagner contre un joueur qui a répondu compte');
+  clearInterval(manager.idleSweep);
+  console.log('✅ Pas de victoire gratuite face à un invité inactif');
+
   for (const s of [host, first, second]) s.disconnect();
   console.log('\n🎉 TEST « INTÉGRITÉ DU CLASSEMENT » VALIDÉ !');
 }

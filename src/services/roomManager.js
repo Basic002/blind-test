@@ -1630,6 +1630,11 @@ class RoomManager {
       recap: room.roundHistory || []
     });
 
+    // Joueurs ayant vraiment joué (au moins une réponse) : un invité qui ne répond jamais
+    // ne transforme pas une partie solo en victoire comptée au classement global.
+    const activeCount = Array.from(room.players.values())
+      .filter(p => p.gameStats && (p.gameStats.correctCount + p.gameStats.wrongCount) > 0).length;
+
     for (const [socketId, player] of room.players) {
       const rank = finalLeaderboard.findIndex(p => p.id === socketId) + 1;
       let gameProgression = null;
@@ -1638,7 +1643,7 @@ class RoomManager {
         gameProgression = accountManager.recordGameEnd(player.userId, {
           score: player.score,
           rank,
-          totalPlayers: room.players.size,
+          totalPlayers: activeCount,
           roundsTotal: room.gameTotalRounds,
           correctCount: player.correctAnswersCount || 0,
           themeId: room.themeId
