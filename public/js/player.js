@@ -988,8 +988,10 @@ if (authSwitchMode) {
       authSwitchMode.textContent = 'Déjà un compte ? Se connecter';
       document.getElementById('btn-auth-submit').textContent = 'Créer mon compte';
       document.getElementById('auth-avatar-picker-group').style.display = 'block';
+      document.getElementById('auth-privacy-notice').style.display = 'block';
     } else {
       authFormMode = 'login';
+      document.getElementById('auth-privacy-notice').style.display = 'none';
       document.getElementById('auth-form-title').textContent = 'Connexion';
       authSwitchMode.textContent = 'Créer un compte';
       document.getElementById('btn-auth-submit').textContent = 'Se connecter';

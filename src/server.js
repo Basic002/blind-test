@@ -331,6 +331,10 @@ app.get('/host', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/host.html'));
 });
 
+app.get(['/mentions-legales', '/confidentialite'], (req, res) => {
+  res.sendFile(path.join(__dirname, '../public/legal.html'));
+});
+
 app.get('/play', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/index.html'));
 });
