@@ -275,7 +275,7 @@ document.getElementById('btn-kick-player')?.addEventListener('click', async () =
   closeHostPlayerProfile();
   const confirmed = await showHostDialog({
     title: 'Exclure ce joueur ?',
-    message: `${target.nickname} quittera le salon et ne pourra plus y revenir (ni avec ce pseudo, ni avec ce compte, ni depuis ce téléphone).`,
+    message: `${target.nickname} quittera le salon et ne pourra plus revenir avec ce pseudo, ce compte ou ce téléphone. Pour bloquer toute nouvelle arrivée, verrouille le salon.`,
     confirmText: 'Exclure',
     danger: true
   });
@@ -1450,9 +1450,31 @@ if (copyJoinBtn) {
   });
 }
 
+// Verrouillage du salon : plus aucune nouvelle arrivée tant qu'il est actif.
+let roomLocked = false;
+function applyRoomLock(locked) {
+  roomLocked = Boolean(locked);
+  const btn = document.getElementById('btn-lock-room');
+  const note = document.getElementById('room-locked-note');
+  if (btn) {
+    btn.textContent = roomLocked ? 'Déverrouiller le salon' : 'Verrouiller le salon';
+    btn.setAttribute('aria-pressed', String(roomLocked));
+    btn.classList.toggle('is-locked', roomLocked);
+  }
+  if (note) note.hidden = !roomLocked;
+}
+document.getElementById('btn-lock-room')?.addEventListener('click', () => {
+  socket.emit('set_room_locked', { locked: !roomLocked });
+});
+socket.on('room_lock_changed', (data) => {
+  applyRoomLock(data && data.locked);
+  showHostAnnouncement(roomLocked ? 'Salon verrouillé : plus de nouveaux joueurs' : 'Salon ouvert aux nouveaux joueurs');
+});
+
 socket.on('room_created', (data) => {
   roomCode = data.roomCode;
   currentThemes = data.themes;
+  applyRoomLock(false);
 
   document.getElementById('display-room-code').textContent = data.roomCode;
   document.getElementById('display-join-url').textContent = data.joinUrl;

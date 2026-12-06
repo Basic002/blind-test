@@ -458,6 +458,12 @@ class RoomManager {
     if (this.isKicked(room, cleanNick, userId, deviceId, ip)) {
       throw new Error('Tu as été exclu de ce salon par l\'hôte.');
     }
+    // Salon verrouillé par l'hôte : plus aucune nouvelle arrivée (les joueurs déjà présents
+    // peuvent toujours se reconnecter avec leur jeton). C'est la seule parade fiable contre un
+    // joueur exclu qui revient depuis un autre appareil ou une autre adresse.
+    if (room.locked) {
+      throw new Error('Ce salon est verrouillé : l\'hôte n\'accepte plus de nouveaux joueurs.');
+    }
     if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
       throw new Error(`Ce salon est complet (${MAX_PLAYERS_PER_ROOM} joueurs au maximum).`);
     }
@@ -1087,6 +1093,14 @@ class RoomManager {
     room.roundTimer = null;
     room.roundTimerAction = null;
     room.paused = null;
+  }
+
+  setRoomLocked(roomCode, socketId, locked) {
+    const room = this.getRoom(roomCode);
+    if (!room || !this.canControlRoom(room, socketId)) return false;
+    room.locked = Boolean(locked);
+    this.io.to(room.code).emit('room_lock_changed', { locked: room.locked });
+    return true;
   }
 
   // Exclusion par l'hôte : le joueur est retiré et ne peut plus revenir dans ce salon,

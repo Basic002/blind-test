@@ -121,7 +121,28 @@ async function run() {
   assert(!('reconnectToken' in seen.player) && !('userId' in seen.player), 'L\'écran hôte ne reçoit ni jeton de reconnexion ni identifiant de compte');
   console.log('✅ Aucun secret du joueur transmis à l\'écran hôte');
 
-  for (const s of [host, troll.socket, nice.socket, retry.socket, otherRetry.socket, rejoin, sneaky.socket, disguised.socket, otherDevice.socket, last.socket, ...extra]) s.disconnect();
+  // Verrouillage du salon : seule parade fiable contre un retour depuis un autre appareil.
+  nice.socket.emit('set_room_locked', { locked: true });
+  await wait(200);
+  const stillOpen = await join(baseUrl, room.roomCode, 'AvantVerrou', { deviceId: '1'.repeat(32) });
+  assert(stillOpen.ok, 'Un joueur ne peut pas verrouiller le salon, seul l\'hôte le peut');
+  const lockedEvt = once(host, 'room_lock_changed');
+  host.emit('set_room_locked', { locked: true });
+  assert((await lockedEvt).locked === true, 'L\'hôte est prévenu du verrouillage');
+  const blockedNew = await join(baseUrl, room.roomCode, 'Nouveau2', { deviceId: '2'.repeat(32) });
+  assert(!blockedNew.ok && /verrouillé/.test(blockedNew.data.message), 'Un salon verrouillé refuse les nouveaux joueurs');
+  nice.socket.disconnect();
+  await wait(200);
+  const back = await connect(baseUrl);
+  back.emit('rejoin_room', { roomCode: room.roomCode, reconnectToken: nice.data.player.reconnectToken });
+  await once(back, 'rejoin_success');
+  host.emit('set_room_locked', { locked: false });
+  await wait(200);
+  const reopened = await join(baseUrl, room.roomCode, 'Nouveau3', { deviceId: '3'.repeat(32) });
+  assert(reopened.ok, 'Une fois déverrouillé, le salon accepte de nouveau des joueurs');
+  console.log('✅ Salon verrouillable par l\'hôte (reconnexions toujours possibles)');
+
+  for (const s of [host, troll.socket, nice.socket, retry.socket, otherRetry.socket, rejoin, sneaky.socket, disguised.socket, otherDevice.socket, last.socket, stillOpen.socket, blockedNew.socket, back, reopened.socket, ...extra]) s.disconnect();
   console.log('\n🎉 TEST « EXCLURE UN JOUEUR » VALIDÉ !');
 }
 
