@@ -24,10 +24,13 @@ const TEAM_CONFIG = {
 const USERNAME_REGEX = /^[\p{L}\p{N}_\- ]{2,16}$/u;
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+// 5 caractères : 32^5 ≈ 33 millions de codes (contre 1 million avec 4). Avec la limite de
+// 15 codes erronés par minute, deviner le code d'un salon en cours devient irréaliste.
+const ROOM_CODE_LENGTH = 5;
 
 function generateRoomCode() {
   let code = '';
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
     code += CODE_CHARS.charAt(crypto.randomInt(CODE_CHARS.length));
   }
   return code;

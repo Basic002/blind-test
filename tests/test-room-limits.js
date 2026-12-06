@@ -36,6 +36,7 @@ async function run() {
   const hostA = await open();
   hostA.emit('create_room');
   const roomA = await once(hostA, 'room_created');
+  assert(/^[A-HJ-NP-Z2-9]{5}$/.test(roomA.roomCode), `Le code de salon doit faire 5 caractères sans ambiguïté (reçu ${roomA.roomCode})`);
   hostA.emit('create_room');
   const refused = await once(hostA, 'error_message');
   assert(/déjà ouvert/.test(refused.message), 'Un second salon sur le même écran doit être refusé');
