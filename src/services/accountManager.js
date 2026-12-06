@@ -23,6 +23,8 @@ const COMMON_PASSWORDS = new Set([
 // Tentatives de connexion par compte (en plus de la limite par adresse IP).
 const LOGIN_FAIL_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_FAIL_MAX = 10;
+// Plafond global par compte, toutes adresses confondues (attaque répartie).
+const LOGIN_FAIL_GLOBAL_MAX = 100;
 const MAX_PASSWORD_LENGTH = 128;
 // scrypt : coûteux en mémoire, donc bien plus résistant au cassage par GPU que PBKDF2 à 10 000 tours.
 const SCRYPT_KEYLEN = 64;
@@ -324,51 +326,71 @@ class AccountManager {
     };
   }
 
-  isLoginLocked(name) {
+  // Compteurs d'échecs, chacun sous sa propre clé :
+  //  - « login:<pseudo>|<ip> » : 10 échecs depuis une même adresse bloquent cette adresse
+  //    pour ce compte, sans empêcher le vrai joueur de se connecter depuis la sienne ;
+  //  - « login:<pseudo> » : plafond global plus large, contre une attaque répartie sur
+  //    beaucoup d'adresses ;
+  //  - « action:<id> » : mot de passe redemandé à un joueur déjà connecté (seul le titulaire
+  //    de la session peut le faire augmenter).
+  // La réinitialisation par code de secours n'a pas de verrou par compte : le code (80 bits)
+  // ne se devine pas, la limite par adresse suffit, et un tiers ne peut donc pas empêcher
+  // le titulaire de récupérer son compte.
+  isLocked(key, max = LOGIN_FAIL_MAX) {
     const now = Date.now();
-    const fails = (this.loginFailures.get(name) || []).filter(t => now - t < LOGIN_FAIL_WINDOW_MS);
-    return fails.length >= LOGIN_FAIL_MAX;
+    const fails = (this.loginFailures.get(key) || []).filter(t => now - t < LOGIN_FAIL_WINDOW_MS);
+    return fails.length >= max;
   }
 
-  recordLoginFailure(name) {
+  recordFailure(key) {
     const now = Date.now();
-    const fails = (this.loginFailures.get(name) || []).filter(t => now - t < LOGIN_FAIL_WINDOW_MS);
+    const fails = (this.loginFailures.get(key) || []).filter(t => now - t < LOGIN_FAIL_WINDOW_MS);
     fails.push(now);
-    this.loginFailures.delete(name);
-    this.loginFailures.set(name, fails);
-    // Table bornée : les pseudos les plus anciens sont oubliés au-delà de 10 000 entrées.
+    this.loginFailures.delete(key);
+    this.loginFailures.set(key, fails);
+    // Table bornée : les entrées les plus anciennes sont oubliées au-delà de 10 000.
     while (this.loginFailures.size > 10000) this.loginFailures.delete(this.loginFailures.keys().next().value);
   }
 
-  async login(username, password) {
+  clearLoginFailures(name) {
+    for (const key of [...this.loginFailures.keys()]) {
+      if (key === `login:${name}` || key.startsWith(`login:${name}|`)) this.loginFailures.delete(key);
+    }
+  }
+
+  async login(username, password, ip = 'local') {
     if (typeof username !== 'string' || typeof password !== 'string') {
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
-    if (password.length > MAX_PASSWORD_LENGTH) {
+    // Pseudos de 16 caractères au plus : rien de plus long n'est gardé en mémoire.
+    if (password.length > MAX_PASSWORD_LENGTH || username.length > 32) {
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
 
     const cleanUsername = username.trim().toLowerCase();
-    // Limite par compte : contourner la limite par IP (plusieurs adresses) ne permet pas
-    // d'essayer des milliers de mots de passe sur un même pseudo. Appliquée aussi aux pseudos
-    // inconnus, pour ne pas révéler lesquels existent.
-    if (this.isLoginLocked(cleanUsername)) {
+    if (cleanUsername.length > 16) throw new Error('Identifiant ou mot de passe incorrect.');
+    // Limite par compte et par adresse, plus un plafond global par compte (voir isLocked).
+    // Appliquée aussi aux pseudos inconnus, pour ne pas révéler lesquels existent.
+    const pairKey = `login:${cleanUsername}|${String(ip).slice(0, 64)}`;
+    const globalKey = `login:${cleanUsername}`;
+    if (this.isLocked(pairKey) || this.isLocked(globalKey, LOGIN_FAIL_GLOBAL_MAX)) {
       throw new Error('Trop de tentatives sur ce compte. Réessaie dans 15 minutes.');
     }
+    const fail = () => { this.recordFailure(pairKey); this.recordFailure(globalKey); };
     const id = this.usernameIndex.get(cleanUsername);
     const user = id ? this.accounts.get(id) : null;
     if (!user) {
       // Même coût qu'un vrai essai : le temps de réponse ne révèle pas si le pseudo existe.
       await this.hashPassword(password, DUMMY_SALT);
-      this.recordLoginFailure(cleanUsername);
+      fail();
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
 
     if (!(await this.verifyPassword(user, password))) {
-      this.recordLoginFailure(cleanUsername);
+      fail();
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
-    this.loginFailures.delete(cleanUsername);
+    this.loginFailures.delete(pairKey);
 
     const token = this.issueToken(user);
     user.lastLoginAt = Date.now();
@@ -426,16 +448,18 @@ class AccountManager {
     return code;
   }
 
-  // Vérifie le mot de passe d'un compte connecté (avec le même verrouillage que la connexion).
+  // Vérifie le mot de passe d'un compte connecté. Compteur propre au compte connecté :
+  // les échecs de connexion d'un tiers ne l'empêchent pas de gérer ou supprimer son compte.
   async checkPasswordForAction(user, password) {
-    const name = user.username.toLowerCase();
-    if (this.isLoginLocked(name)) {
-      throw new Error('Trop de tentatives sur ce compte. Réessaie dans 15 minutes.');
+    const key = `action:${user.id}`;
+    if (this.isLocked(key)) {
+      throw new Error('Trop de tentatives. Réessaie dans 15 minutes.');
     }
     if (typeof password !== 'string' || password.length > MAX_PASSWORD_LENGTH || !(await this.verifyPassword(user, password))) {
-      this.recordLoginFailure(name);
+      this.recordFailure(key);
       throw new Error('Mot de passe actuel incorrect.');
     }
+    this.loginFailures.delete(key);
   }
 
   // Nouveau mot de passe : toutes les sessions existantes sont révoquées (un éventuel
@@ -457,8 +481,12 @@ class AccountManager {
     await this.checkPasswordForAction(user, currentPassword);
     if (currentPassword === newPassword) throw new Error('Le nouveau mot de passe doit être différent de l\'ancien.');
     const token = await this.applyNewPassword(user, newPassword);
+    // L'ancien code de secours est remplacé : quelqu'un qui avait appris l'ancien mot de passe
+    // et s'était créé un code ne peut plus reprendre le compte.
+    const recoveryCode = this.setRecoveryCode(user);
+    this.clearLoginFailures(user.username.toLowerCase());
     this.saveStorage();
-    return { user: this.sanitizeUser(user), token };
+    return { user: this.sanitizeUser(user), token, recoveryCode };
   }
 
   async regenerateRecoveryCode(userId, password) {
@@ -476,26 +504,31 @@ class AccountManager {
   }
 
   // Mot de passe oublié : pseudo + code de secours. Même message d'erreur que le pseudo
-  // existe ou non, et même verrouillage que la connexion (10 essais en 15 minutes).
+  // existe ou non. Pas de verrou par compte (voir isLocked) : la limite par adresse suffit.
   async resetPassword(username, recoveryCode, newPassword) {
-    if (typeof username !== 'string') throw new Error('Pseudo ou code de secours incorrect.');
+    if (typeof username !== 'string' || username.length > 32) throw new Error('Pseudo ou code de secours incorrect.');
     const name = username.trim().toLowerCase();
-    if (this.isLoginLocked(name)) {
-      throw new Error('Trop de tentatives sur ce compte. Réessaie dans 15 minutes.');
-    }
     const id = this.usernameIndex.get(name);
     const user = id ? this.accounts.get(id) : null;
     const given = Buffer.from(hashToken(normalizeRecoveryCode(recoveryCode)), 'hex');
     const expected = Buffer.from(user && user.recoveryHash ? user.recoveryHash : hashToken(DUMMY_SALT), 'hex');
     const codeOk = normalizeRecoveryCode(recoveryCode).length === 16 && crypto.timingSafeEqual(given, expected);
     if (!user || !user.recoveryHash || !codeOk) {
-      this.recordLoginFailure(name);
       throw new Error('Pseudo ou code de secours incorrect.');
     }
-    const token = await this.applyNewPassword(user, newPassword);
+    // Code consommé avant le calcul du mot de passe : deux demandes simultanées avec le
+    // même code ne peuvent pas aboutir toutes les deux.
+    user.recoveryHash = null;
+    let token;
+    try {
+      token = await this.applyNewPassword(user, newPassword);
+    } catch (err) {
+      user.recoveryHash = expected.toString('hex');
+      throw err;
+    }
     // Code à usage unique : un nouveau code est remis.
     const newRecoveryCode = this.setRecoveryCode(user);
-    this.loginFailures.delete(name);
+    this.clearLoginFailures(name);
     user.lastLoginAt = Date.now();
     this.saveStorage();
     return { user: this.sanitizeUser(user), token, recoveryCode: newRecoveryCode };

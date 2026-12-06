@@ -168,8 +168,15 @@
         if (val('#account-new-pw') !== val('#account-new-pw2')) throw new Error('Les deux nouveaux mots de passe ne correspondent pas.');
         const data = await post('/api/auth/password', { currentPassword: val('#account-current-pw'), newPassword: val('#account-new-pw') });
         useSession(data);
-        closePanel();
         showToast('lock', 'Mot de passe changé', 'Tes autres appareils ont été déconnectés.');
+        // L'ancien code de secours ne marche plus : le nouveau doit être noté.
+        if (data.recoveryCode) {
+          if (currentUser) currentUser.hasRecoveryCode = true;
+          refreshSecurityBox();
+          showRecoveryCode(data.recoveryCode);
+        } else {
+          closePanel();
+        }
       });
     } else if (btn.id === 'account-submit-regen') {
       withButton(btn, async () => {

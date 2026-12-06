@@ -77,15 +77,38 @@ async function run() {
   assert(oldLogin, 'L\'ancien mot de passe ne fonctionne plus');
   console.log('✅ Changement de mot de passe (ancien vérifié, sessions révoquées)');
 
+  // Le changement de mot de passe remplace le code de secours : un code créé par quelqu'un
+  // qui connaissait l'ancien mot de passe ne permet plus de reprendre le compte.
+  assert(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/.test(changed.data.recoveryCode || '') && changed.data.recoveryCode !== firstCode, 'Un nouveau code de secours est remis au changement de mot de passe');
+  const staleAfterChange = await request('POST', '/api/auth/reset-password', { body: { username: name, recoveryCode: firstCode, newPassword: 'motDePassePirate' } });
+  assert(staleAfterChange.status === 400, 'L\'ancien code de secours ne marche plus après un changement de mot de passe');
+  const codeAfterChange = changed.data.recoveryCode;
+  console.log('✅ Code de secours renouvelé au changement de mot de passe');
+
   // --- Mot de passe oublié avec le code de secours ---
   const badCode = await request('POST', '/api/auth/reset-password', { body: { username: name, recoveryCode: 'AAAA-AAAA-AAAA-AAAA', newPassword: 'troisiemeMotDePasse' } });
-  const unknown = await request('POST', '/api/auth/reset-password', { body: { username: `Inconnu${suffix}`, recoveryCode: firstCode, newPassword: 'troisiemeMotDePasse' } });
+  const unknown = await request('POST', '/api/auth/reset-password', { body: { username: `Inconnu${suffix}`, recoveryCode: codeAfterChange, newPassword: 'troisiemeMotDePasse' } });
   assert(badCode.status === 400 && unknown.status === 400 && badCode.data.error === unknown.data.error, 'Même erreur que le pseudo existe ou non');
-  const reset = await request('POST', '/api/auth/reset-password', { body: { username: name.toLowerCase(), recoveryCode: firstCode.toLowerCase().replace(/-/g, ' '), newPassword: 'troisiemeMotDePasse' } });
+
+  // Un tiers ne peut pas bloquer le compte : faux codes en série, puis 10 mauvais mots de
+  // passe depuis une autre adresse ; le titulaire se connecte et réinitialise quand même.
+  for (let i = 0; i < 12; i++) {
+    await accountManager.resetPassword(name, 'BBBB-BBBB-BBBB-BBBB', 'peuImporte123').catch(() => {});
+  }
+  for (let i = 0; i < 10; i++) {
+    await accountManager.login(name, `mauvais${i}`, '203.0.113.7').catch(() => {});
+  }
+  const lockedOut = await accountManager.login(name, 'deuxiemeMotDePasse', '203.0.113.7').catch(err => err.message);
+  assert(typeof lockedOut === 'string' && /Trop de tentatives/.test(lockedOut), 'L\'adresse qui accumule les échecs est bloquée pour ce compte');
+  const victimLogin = await accountManager.login(name, 'deuxiemeMotDePasse', '198.51.100.9');
+  assert(victimLogin.token, 'Le titulaire peut toujours se connecter depuis son adresse');
+  console.log('✅ Pas de blocage du compte par un tiers (faux codes, échecs depuis une autre adresse)');
+
+  const reset = await request('POST', '/api/auth/reset-password', { body: { username: name.toLowerCase(), recoveryCode: codeAfterChange.toLowerCase().replace(/-/g, ' '), newPassword: 'troisiemeMotDePasse' } });
   assert(reset.status === 200 && reset.data.token, `La réinitialisation avec le bon code doit réussir (${reset.data.error || ''})`);
-  assert(reset.data.recoveryCode && reset.data.recoveryCode !== firstCode, 'Un nouveau code de secours est remis');
+  assert(reset.data.recoveryCode && reset.data.recoveryCode !== codeAfterChange, 'Un nouveau code de secours est remis');
   assert((await request('GET', '/api/auth/me', { token })).status === 401, 'Les sessions d\'avant la réinitialisation sont révoquées');
-  const reuse = await request('POST', '/api/auth/reset-password', { body: { username: name, recoveryCode: firstCode, newPassword: 'quatriemeMotDePasse' } });
+  const reuse = await request('POST', '/api/auth/reset-password', { body: { username: name, recoveryCode: codeAfterChange, newPassword: 'quatriemeMotDePasse' } });
   assert(reuse.status === 400, 'Un code de secours ne sert qu\'une fois');
   token = reset.data.token;
   const loggedIn = await accountManager.login(name, 'troisiemeMotDePasse');

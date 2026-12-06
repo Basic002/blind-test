@@ -122,7 +122,7 @@ app.post('/api/auth/register', registerLimiter.middleware('register'), async (re
 app.post('/api/auth/login', authLimiter.middleware('login'), async (req, res) => {
   try {
     const { username, password } = req.body || {};
-    const result = await accountManager.login(username, password);
+    const result = await accountManager.login(username, password, getClientIp(req.headers, req.socket.remoteAddress));
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -456,7 +456,7 @@ io.on('connection', (socket) => {
         return socket.emit('auth_error', { message: rateCheck.message });
       }
       if (!data) throw new Error('Données manquantes');
-      const result = await accountManager.login(data.username, data.password);
+      const result = await accountManager.login(data.username, data.password, socketIp());
       socket.emit('auth_success', result);
     } catch (err) {
       socket.emit('auth_error', { message: err.message || 'Erreur de connexion' });
