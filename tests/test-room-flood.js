@@ -92,7 +92,34 @@ async function run() {
   assert(full && full.index === 40 && /complet/.test(full.message), `Le salon doit refuser le 41e joueur (${JSON.stringify(full)})`);
   console.log('✅ 40 joueurs au maximum par salon');
 
+  // 4. Salon resté vide en attente trop longtemps : fermé, et l'écran hôte prévenu.
+  const sent = [];
+  const sweepIo = { to: id => ({ emit: (evt) => sent.push([id, evt]) }), sockets: { sockets: new Map() } };
+  const sweeper = new RoomManager(sweepIo);
+  const idle = sweeper.createRoom('ecran-inactif');
+  const busy = sweeper.createRoom('ecran-occupe');
+  sweeper.joinRoom(busy.code, 'sockX', 'Present', 'fox');
+  const fresh = sweeper.createRoom('ecran-recent');
+  idle.lastActivityAt = Date.now() - 2 * 60 * 60 * 1000;
+  busy.lastActivityAt = Date.now() - 2 * 60 * 60 * 1000;
+  sweeper.sweepIdleRooms();
+  assert(!sweeper.getRoom(idle.code), 'Le salon vide inactif depuis 2 h est fermé');
+  assert(sent.some(([id, evt]) => id === 'ecran-inactif' && evt === 'room_expired'), 'L\'écran hôte est prévenu de la fermeture');
+  assert(!sweeper.getRoomBySocket('ecran-inactif'), 'L\'écran hôte peut rouvrir un salon');
+  assert(sweeper.getRoom(busy.code) && sweeper.getRoom(fresh.code), 'Les salons avec des joueurs ou récents restent ouverts');
+  clearInterval(sweeper.idleSweep);
+  clearInterval(manager.idleSweep);
+  console.log('✅ Salons vides inactifs fermés automatiquement');
+
+  // 5. IPv6 : toutes les adresses d'un même bloc /64 partagent les mêmes limites.
+  const { rateLimitKey } = require('../src/utils/clientIp');
+  assert(rateLimitKey('2001:db8:1:2::abcd') === rateLimitKey('2001:0db8:0001:0002:ffff:1:2:3'), 'Un même bloc /64 = une seule clé');
+  assert(rateLimitKey('2001:db8:1:2::1') !== rateLimitKey('2001:db8:1:3::1'), 'Deux blocs /64 différents restent distincts');
+  assert(rateLimitKey('::ffff:192.168.1.5') === '192.168.1.5' && rateLimitKey('203.0.113.9') === '203.0.113.9', 'Les adresses IPv4 restent inchangées');
+  console.log('✅ Limites IPv6 appliquées par bloc /64');
+
   for (const s of sockets) s.disconnect();
+  await wait(500);
   console.log('\n🎉 TEST « INONDATION D\'UN SALON » VALIDÉ !');
 }
 

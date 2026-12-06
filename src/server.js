@@ -410,7 +410,7 @@ io.on('connection', (socket) => {
       if (roomManager.getRoomBySocket(socket.id)) throw new Error('Un salon est déjà ouvert sur cet écran.');
       const rateCheck = roomLimiter.isAllowed(`rooms:${rateIp()}`);
       if (!rateCheck.allowed) throw new Error(rateCheck.message);
-      const room = roomManager.createRoom(socket.id);
+      const room = roomManager.createRoom(socket.id, rateIp());
       socket.join(room.code);
 
       const joinUrl = joinUrlFor(room.code);
@@ -594,7 +594,8 @@ io.on('connection', (socket) => {
       const account = token ? accountManager.getUserByToken(token) : null;
       const { room, player } = roomManager.createHostlessRoom(socket.id, nickname, avatar, account ? account.id : null, {
         deviceId: payload && payload.deviceId,
-        ip: socketIp()
+        ip: socketIp(),
+        creatorKey: rateIp()
       });
       socket.join(room.code);
 

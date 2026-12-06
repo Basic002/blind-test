@@ -76,18 +76,41 @@ async function run() {
   assert(!afterBlock.ok, 'Pendant le blocage, même un bon code est refusé');
   console.log('✅ Force brute des codes de salon bloquée');
 
-  // 5. Créations de salons en rafale : limitées par appareil.
-  let created = 2;
-  let limited = false;
-  for (let i = 0; i < 25 && !limited; i++) {
+  const tryCreate = async () => {
     const s = await open();
     s.emit('create_room');
     const result = await Promise.race([
       once(s, 'room_created').then(() => 'ok'),
       once(s, 'error_message').then(m => m.message)
     ]);
-    if (result === 'ok') created++;
-    else limited = /Trop de salons/.test(result);
+    return { s, result };
+  };
+
+  // 5. Salons ouverts en même temps depuis une adresse : 5 au maximum (hostB compris).
+  const openHosts = [];
+  let concurrentRefusal = null;
+  for (let i = 0; i < 8 && !concurrentRefusal; i++) {
+    const { s, result } = await tryCreate();
+    if (result === 'ok') openHosts.push(s);
+    else concurrentRefusal = result;
+  }
+  assert(/salons ouverts/.test(concurrentRefusal || '') && openHosts.length === 4, `5 salons ouverts au plus par adresse (${openHosts.length + 1} ouverts, refus : ${concurrentRefusal})`);
+  for (const s of openHosts) s.disconnect();
+  await wait(300);
+  console.log('✅ 5 salons ouverts au maximum en même temps par adresse');
+
+  // 6. Créations de salons en rafale (même refermés aussitôt) : limitées par appareil.
+  let created = 2 + openHosts.length;
+  let limited = false;
+  for (let i = 0; i < 25 && !limited; i++) {
+    const { s, result } = await tryCreate();
+    if (result === 'ok') {
+      created++;
+      s.disconnect();
+      await wait(50);
+    } else {
+      limited = /Trop de salons créés/.test(result);
+    }
   }
   assert(limited && created <= 20, `Les créations en rafale doivent être limitées (${created} salons créés)`);
   console.log(`✅ Création de salons limitée (${created} salons, puis refus)`);

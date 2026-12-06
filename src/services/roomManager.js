@@ -60,6 +60,12 @@ const MAX_ROOMS = 1000;
 // Joueurs par salon : au-delà, chaque mise à jour de la liste (envoyée à tous) devient trop lourde.
 const MAX_PLAYERS_PER_ROOM = 40;
 
+// Salons ouverts en même temps depuis une même adresse : sans cela, quelques machines
+// pouvaient occuper les 1 000 places du serveur avec des écrans hôtes inactifs.
+const MAX_OPEN_ROOMS_PER_ADDRESS = 5;
+// Un salon resté en attente sans aucun joueur pendant ce délai est fermé.
+const IDLE_LOBBY_MS = 60 * 60 * 1000;
+
 // Mode Mix : alterne les thèmes d'une manche à l'autre (tourniquet sur un ordre tiré au sort).
 function pickMixTracks(tracks, count) {
   const byTheme = new Map();
@@ -256,6 +262,22 @@ class RoomManager {
     // Appareil et adresse de chaque joueur, gardés hors de l'objet joueur pour ne jamais
     // être envoyés aux clients ; servent uniquement à faire respecter une exclusion.
     this.playerOrigins = new WeakMap();
+    this.idleSweep = setInterval(() => this.sweepIdleRooms(), 5 * 60 * 1000);
+    if (this.idleSweep.unref) this.idleSweep.unref();
+  }
+
+  // Ferme les salons en attente restés vides trop longtemps. L'écran hôte encore ouvert
+  // est prévenu et en recrée un aussitôt (nouveau code).
+  sweepIdleRooms(now = Date.now()) {
+    for (const room of [...this.rooms.values()]) {
+      if (room.status !== 'lobby' || room.players.size > 0) continue;
+      if (now - (room.lastActivityAt || 0) < IDLE_LOBBY_MS) continue;
+      if (room.hostSocketId) {
+        this.io.to(room.hostSocketId).emit('room_expired', { message: 'Salon fermé après une longue inactivité.' });
+        this.socketToRoom.delete(room.hostSocketId);
+      }
+      this.destroyRoom(room);
+    }
   }
 
   // Lien d'extrait d'un morceau pour la partie en cours : le même lien est réutilisé
@@ -289,9 +311,16 @@ class RoomManager {
     return entry.trackId;
   }
 
-  createRoom(hostSocketId) {
+  createRoom(hostSocketId, creatorKey = null) {
     if (this.rooms.size >= MAX_ROOMS) {
       throw new Error('Le serveur est complet pour le moment. Réessaie dans quelques minutes.');
+    }
+    if (creatorKey) {
+      let open = 0;
+      for (const r of this.rooms.values()) if (r.creatorKey === creatorKey) open++;
+      if (open >= MAX_OPEN_ROOMS_PER_ADDRESS) {
+        throw new Error('Trop de salons ouverts depuis cette adresse. Ferme un salon avant d\'en ouvrir un autre.');
+      }
     }
     let roomCode = null;
     for (let attempt = 0; attempt < 50 && !roomCode; attempt++) {
@@ -303,6 +332,8 @@ class RoomManager {
     const room = {
       code: roomCode,
       hostSocketId,
+      creatorKey,
+      lastActivityAt: Date.now(),
       status: 'lobby',
       themeId: 'disney',
       customPlaylistId: null,
@@ -334,7 +365,7 @@ class RoomManager {
   // Le salon est créé depuis un téléphone : son créateur devient « chef de salon »
   // (réglages, lancement, pause) et chaque téléphone joue lui-même l'extrait.
   createHostlessRoom(socketId, nickname, avatar, userId, origin = {}) {
-    const room = this.createRoom(null);
+    const room = this.createRoom(null, origin.creatorKey || null);
     room.hostless = true;
     room.leaderId = socketId;
     try {
@@ -537,6 +568,7 @@ class RoomManager {
     room.players.set(socketId, player);
     this.socketToRoom.set(socketId, room.code);
     this.playerOrigins.set(player, { deviceId, ip });
+    room.lastActivityAt = Date.now();
 
     return { room, player };
   }

@@ -1471,6 +1471,12 @@ socket.on('room_lock_changed', (data) => {
   showHostAnnouncement(roomLocked ? 'Salon verrouillé : plus de nouveaux joueurs' : 'Salon ouvert aux nouveaux joueurs');
 });
 
+// Salon fermé par le serveur après une longue inactivité sans joueur : on en rouvre un.
+socket.on('room_expired', () => {
+  socket.emit('create_room');
+  showHostAnnouncement('Nouveau code de salon après une longue inactivité');
+});
+
 socket.on('room_created', (data) => {
   roomCode = data.roomCode;
   currentThemes = data.themes;
