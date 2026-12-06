@@ -36,6 +36,23 @@ function generateRoomCode() {
   return code;
 }
 
+// Adresse d'un réseau local (Wi-Fi de la soirée) : chaque téléphone y a sa propre adresse,
+// on peut donc bloquer celle d'un joueur exclu sans gêner les autres. Les adresses publiques
+// (partie à distance) et la machine elle-même sont exclues : plusieurs personnes peuvent les partager.
+function isLanAddress(ip) {
+  if (typeof ip !== 'string') return false;
+  const addr = ip.replace(/^::ffff:/i, '');
+  return /^10\./.test(addr)
+    || /^192\.168\./.test(addr)
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(addr)
+    || /^f[cd][0-9a-f]{2}:/i.test(addr)
+    || /^fe80:/i.test(addr);
+}
+
+function cleanDeviceId(deviceId) {
+  return typeof deviceId === 'string' && /^[a-f0-9]{32}$/.test(deviceId) ? deviceId : null;
+}
+
 // Nombre maximal de salons ouverts en même temps sur le serveur (protection mémoire).
 const MAX_ROOMS = 1000;
 
@@ -232,6 +249,9 @@ class RoomManager {
     this.rooms = new Map();
     this.socketToRoom = new Map();
     this.audioTokens = new Map();
+    // Appareil et adresse de chaque joueur, gardés hors de l'objet joueur pour ne jamais
+    // être envoyés aux clients ; servent uniquement à faire respecter une exclusion.
+    this.playerOrigins = new WeakMap();
   }
 
   // Lien d'extrait d'un morceau pour la partie en cours : le même lien est réutilisé
@@ -309,12 +329,12 @@ class RoomManager {
   // ===== Mode sans écran hôte =====
   // Le salon est créé depuis un téléphone : son créateur devient « chef de salon »
   // (réglages, lancement, pause) et chaque téléphone joue lui-même l'extrait.
-  createHostlessRoom(socketId, nickname, avatar, userId) {
+  createHostlessRoom(socketId, nickname, avatar, userId, origin = {}) {
     const room = this.createRoom(null);
     room.hostless = true;
     room.leaderId = socketId;
     try {
-      const { player } = this.joinRoom(room.code, socketId, nickname, avatar, userId);
+      const { player } = this.joinRoom(room.code, socketId, nickname, avatar, userId, origin);
       return { room, player };
     } catch (err) {
       this.rooms.delete(room.code);
@@ -415,7 +435,7 @@ class RoomManager {
     return code ? this.rooms.get(code) : null;
   }
 
-  joinRoom(roomCode, socketId, nickname, avatar = 'fox', userId = null) {
+  joinRoom(roomCode, socketId, nickname, avatar = 'fox', userId = null, origin = {}) {
     const room = this.getRoom(roomCode);
     if (!room) {
       throw new Error('Salon introuvable. Vérifie le code !');
@@ -429,7 +449,9 @@ class RoomManager {
     if (!USERNAME_REGEX.test(cleanNick)) {
       throw new Error('Le pseudo ne peut contenir que des lettres, chiffres, espaces, tirets et underscores.');
     }
-    if (this.isKicked(room, cleanNick, userId)) {
+    const deviceId = cleanDeviceId(origin.deviceId);
+    const ip = typeof origin.ip === 'string' ? origin.ip : null;
+    if (this.isKicked(room, cleanNick, userId, deviceId, ip)) {
       throw new Error('Tu as été exclu de ce salon par l\'hôte.');
     }
     for (const player of room.players.values()) {
@@ -501,6 +523,7 @@ class RoomManager {
 
     room.players.set(socketId, player);
     this.socketToRoom.set(socketId, room.code);
+    this.playerOrigins.set(player, { deviceId, ip });
 
     return { room, player };
   }
@@ -1051,8 +1074,9 @@ class RoomManager {
     room.paused = null;
   }
 
-  // Exclusion par l'hôte : le joueur est retiré et ne peut plus revenir dans ce salon
-  // (ni avec le même pseudo, ni avec le même compte).
+  // Exclusion par l'hôte : le joueur est retiré et ne peut plus revenir dans ce salon,
+  // ni avec le même pseudo, ni avec le même compte, ni depuis le même appareil (identifiant
+  // gardé par le navigateur), ni, sur un réseau local, depuis la même adresse IP.
   kickPlayer(roomCode, socketId, playerId) {
     const room = this.getRoom(roomCode);
     if (!this.canControlRoom(room, socketId) || typeof playerId !== 'string' || playerId === socketId) return null;
@@ -1063,9 +1087,12 @@ class RoomManager {
     room.players.delete(playerId);
     this.socketToRoom.delete(playerId);
 
-    if (!room.kicked) room.kicked = { nicknames: new Set(), userIds: new Set() };
+    if (!room.kicked) room.kicked = { nicknames: new Set(), userIds: new Set(), devices: new Set(), ips: new Set() };
     room.kicked.nicknames.add(player.nickname.toLowerCase());
     if (player.userId) room.kicked.userIds.add(player.userId);
+    const origin = this.playerOrigins.get(player) || {};
+    if (origin.deviceId) room.kicked.devices.add(origin.deviceId);
+    if (isLanAddress(origin.ip)) room.kicked.ips.add(origin.ip.replace(/^::ffff:/i, ''));
 
     this.io.to(playerId).emit('kicked', { message: 'L\'hôte t\'a exclu du salon.' });
     const kickedSocket = this.io.sockets.sockets.get(playerId);
@@ -1082,9 +1109,13 @@ class RoomManager {
     return player;
   }
 
-  isKicked(room, nickname, userId) {
-    if (!room.kicked) return false;
-    return room.kicked.nicknames.has(String(nickname).toLowerCase()) || Boolean(userId && room.kicked.userIds.has(userId));
+  isKicked(room, nickname, userId, deviceId = null, ip = null) {
+    const k = room.kicked;
+    if (!k) return false;
+    return k.nicknames.has(String(nickname).toLowerCase())
+      || Boolean(userId && k.userIds.has(userId))
+      || Boolean(deviceId && k.devices.has(deviceId))
+      || Boolean(isLanAddress(ip) && k.ips.has(ip.replace(/^::ffff:/i, '')));
   }
 
   canControlRoom(room, socketId) {

@@ -1523,9 +1523,26 @@ btnJoin.addEventListener('click', () => {
     roomCode,
     nickname,
     avatar,
-    token: currentUser ? authToken : null
+    token: currentUser ? authToken : null,
+    deviceId: getDeviceId()
   });
 });
+
+// Identifiant aléatoire de l'appareil, gardé dans le navigateur : il sert uniquement à
+// empêcher un joueur exclu de revenir dans le même salon sous un autre pseudo.
+function getDeviceId() {
+  try {
+    let id = localStorage.getItem('melovix_device');
+    if (!/^[a-f0-9]{32}$/.test(id || '')) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      id = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('melovix_device', id);
+    }
+    return id;
+  } catch (err) {
+    return null;
+  }
+}
 
 // Texte de l'écran d'attente : salon normal ou arrivée en cours de partie.
 function setWaitingMessage(joinedMidGame) {

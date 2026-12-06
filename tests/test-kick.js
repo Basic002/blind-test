@@ -1,5 +1,6 @@
 // Vérifie l'exclusion d'un joueur par l'hôte : retrait, impossibilité de revenir,
 // et refus quand la demande ne vient pas de l'hôte.
+const os = require('os');
 const { io } = require('socket.io-client');
 
 function assert(condition, message) {
@@ -15,9 +16,9 @@ async function connect(baseUrl) {
   return s;
 }
 
-async function join(baseUrl, roomCode, nickname) {
+async function join(baseUrl, roomCode, nickname, extra = {}) {
   const s = await connect(baseUrl);
-  s.emit('join_room', { roomCode, nickname, avatar: 'fox' });
+  s.emit('join_room', { roomCode, nickname, avatar: 'fox', ...extra });
   const result = await Promise.race([
     once(s, 'join_success').then(data => ({ ok: true, data })),
     once(s, 'join_error').then(data => ({ ok: false, data }))
@@ -81,7 +82,46 @@ async function run() {
   host.emit('kick_player', {});
   await wait(200);
 
-  for (const s of [host, troll.socket, nice.socket, retry.socket, otherRetry.socket, rejoin]) s.disconnect();
+  // Exclusion par appareil : revenir sous un autre pseudo depuis le même navigateur est refusé.
+  const deviceA = 'a'.repeat(32);
+  const sneaky = await join(baseUrl, room.roomCode, 'Sournois', { deviceId: deviceA });
+  assert(sneaky.ok, 'Le joueur sournois rejoint d\'abord');
+  host.emit('kick_player', { playerId: sneaky.data.player.id });
+  await once(sneaky.socket, 'kicked');
+  const disguised = await join(baseUrl, room.roomCode, 'Deguise', { deviceId: deviceA });
+  assert(!disguised.ok && /exclu/i.test(disguised.data.message), 'Le même appareil ne doit pas revenir sous un autre pseudo');
+  const otherDevice = await join(baseUrl, room.roomCode, 'Voisin', { deviceId: 'b'.repeat(32) });
+  assert(otherDevice.ok, 'Un autre appareil peut toujours rejoindre');
+  console.log('✅ Retour sous un autre pseudo depuis le même appareil refusé');
+
+  // Sur le réseau local, l'adresse IP du joueur exclu est aussi bloquée (même avec un nouvel appareil).
+  const lanIp = Object.values(os.networkInterfaces()).flat()
+    .find(n => n && n.family === 'IPv4' && !n.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(n.address));
+  const extra = [];
+  if (lanIp) {
+    const lanBase = `http://${lanIp.address}:${PORT}`;
+    const lanTroll = await join(lanBase, room.roomCode, 'TrollWifi', { deviceId: 'c'.repeat(32) });
+    assert(lanTroll.ok, 'Un joueur du réseau local rejoint');
+    host.emit('kick_player', { playerId: lanTroll.data.player.id });
+    await once(lanTroll.socket, 'kicked');
+    const lanBack = await join(lanBase, room.roomCode, 'AutreNom', { deviceId: 'd'.repeat(32) });
+    assert(!lanBack.ok && /exclu/i.test(lanBack.data.message), 'La même adresse du réseau local doit être bloquée');
+    const local = await join(baseUrl, room.roomCode, 'Machine', { deviceId: 'e'.repeat(32) });
+    assert(local.ok, 'Les autres adresses (ici la machine elle-même) ne sont pas bloquées');
+    extra.push(lanTroll.socket, lanBack.socket, local.socket);
+    console.log(`✅ Adresse du réseau local (${lanIp.address}) bloquée après exclusion`);
+  } else {
+    console.log('ℹ️  Pas de réseau local détecté : vérification par adresse IP sautée');
+  }
+
+  // Le jeton de reconnexion d'un joueur n'est pas transmis à l'écran hôte.
+  const watched = once(host, 'player_joined');
+  const last = await join(baseUrl, room.roomCode, 'Dernier', { deviceId: 'f'.repeat(32) });
+  const seen = await watched;
+  assert(!('reconnectToken' in seen.player) && !('userId' in seen.player), 'L\'écran hôte ne reçoit ni jeton de reconnexion ni identifiant de compte');
+  console.log('✅ Aucun secret du joueur transmis à l\'écran hôte');
+
+  for (const s of [host, troll.socket, nice.socket, retry.socket, otherRetry.socket, rejoin, sneaky.socket, disguised.socket, otherDevice.socket, last.socket, ...extra]) s.disconnect();
   console.log('\n🎉 TEST « EXCLURE UN JOUEUR » VALIDÉ !');
 }
 

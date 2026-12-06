@@ -528,7 +528,7 @@ io.on('connection', (socket) => {
     const failKey = `join:${socketIp()}`;
     try {
       if (joinFailLimiter.isBlocked(failKey)) throw new Error(joinFailLimiter.message);
-      const { roomCode, nickname, avatar, token } = payload || {};
+      const { roomCode, nickname, avatar, token, deviceId } = payload || {};
       const current = roomManager.getRoomBySocket(socket.id);
       if (current && typeof roomCode === 'string' && current.code === roomCode.toUpperCase().trim()) {
         throw new Error('Tu es déjà dans ce salon.');
@@ -538,7 +538,10 @@ io.on('connection', (socket) => {
       if (current) roomManager.leaveCurrentRoom(socket.id);
       // Le compte est identifié par son jeton de session, jamais par un userId envoyé par le client.
       const account = token ? accountManager.getUserByToken(token) : null;
-      const { room, player } = roomManager.joinRoom(roomCode, socket.id, nickname, avatar, account ? account.id : null);
+      const { room, player } = roomManager.joinRoom(roomCode, socket.id, nickname, avatar, account ? account.id : null, {
+        deviceId,
+        ip: socketIp()
+      });
       socket.join(room.code);
 
       socket.emit('join_success', {
@@ -553,7 +556,8 @@ io.on('connection', (socket) => {
       });
 
       roomManager.emitToHost(room, 'player_joined', {
-        player,
+        // Sans le jeton de reconnexion ni l'identifiant de compte du joueur.
+        player: { ...player, reconnectToken: undefined, userId: undefined, isRegistered: Boolean(player.userId) },
         players: roomManager.getPlayersList(room),
         teamScores: roomManager.getTeamScores(room)
       });
@@ -572,7 +576,10 @@ io.on('connection', (socket) => {
 
       const { nickname, avatar, token } = payload || {};
       const account = token ? accountManager.getUserByToken(token) : null;
-      const { room, player } = roomManager.createHostlessRoom(socket.id, nickname, avatar, account ? account.id : null);
+      const { room, player } = roomManager.createHostlessRoom(socket.id, nickname, avatar, account ? account.id : null, {
+        deviceId: payload && payload.deviceId,
+        ip: socketIp()
+      });
       socket.join(room.code);
 
       socket.emit('join_success', {

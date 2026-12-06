@@ -249,7 +249,7 @@
       unlockAudio();
       if (typeof getMobileAudioCtx === 'function') getMobileAudioCtx();
       createBtn.disabled = true;
-      socket.emit('create_room_hostless', { nickname, avatar, token: currentUser ? authToken : null });
+      socket.emit('create_room_hostless', { nickname, avatar, token: currentUser ? authToken : null, deviceId: getDeviceId() });
     });
   }
 
