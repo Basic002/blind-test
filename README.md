@@ -59,7 +59,7 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
   - Le morceau suivant est **préchargé** pendant la révélation pour un enchaînement sans attente.
   - Bouton pour passer à la suite dès que tout le monde a répondu.
   - **Pause / reprise** à tout moment (bouton ou touche P) : chrono et musique figés, réponses bloquées, le temps de pause ne compte pas dans la rapidité.
-  - **Exclure un joueur** depuis sa fiche : il ne peut plus revenir dans le salon (ni avec le même pseudo, ni avec le même compte).
+  - **Exclure un joueur** depuis sa fiche : il ne peut plus revenir dans le salon, ni avec le même pseudo, ni avec le même compte, ni depuis le même téléphone (et, sur le Wi-Fi de la soirée, ni depuis la même adresse IP).
 - **Manette Joueur (Smartphone)** :
   - Interface tactile ultra-réactive conçue pour mobile avec **anti-veille écran** automatique (`Wake Lock API`).
   - **Selfies & 10 filtres déformants** en temps réel (Gros Nez, Mégamind, Tourbillon, Chonky Wide, Girafe, Symétrie, Pixel 8-Bit...).
@@ -84,6 +84,10 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
 ## 🎖️ Système de Comptes, Niveaux & Succès
 
 Les joueurs peuvent rejoindre en **mode Invité** express ou créer un **Compte joueur** persistant :
+
+- **Code de secours** affiché une seule fois à l'inscription : il permet de choisir un nouveau mot de passe en cas d'oubli (« Mot de passe oublié ? »), puis un nouveau code est donné.
+- Depuis son profil : **changer son mot de passe** (les autres appareils sont déconnectés), générer un nouveau code de secours, ou **supprimer son compte** et toutes ses données.
+- **Mentions légales et politique de confidentialité** sur `/mentions-legales` et `/confidentialite`.
 
 ### Niveaux & Titres Honorifiques
 Accumulez de l'XP à chaque manche et en fin de partie pour monter en niveau sans aucune limite (progression infinie avec titres de prestige) :
@@ -136,6 +140,7 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
    - Aucun nom, prénom, email, numéro de téléphone ou coordonnée n'est collecté.
    - Aucun traceur publicitaire ou outil analytique tiers (pas de Google Analytics, Meta Pixel, etc.).
    - Les adresses IP ne sont jamais persistées sur disque.
+   - Suppression du compte en libre-service (mot de passe exigé) : profil, statistiques, sessions et présence dans les listes d'amis effacés.
 2. **Cryptographie & Mots de Passe** :
    - Mots de passe salés individuellement avec un sel cryptographique aléatoire de 128 bits.
    - Hachage **scrypt** (coûteux en mémoire, calculé sans bloquer le serveur). Les anciens condensats PBKDF2 sont migrés automatiquement à la connexion suivante.
@@ -143,18 +148,19 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
    - Jetons de session stockés uniquement sous forme de condensat SHA-256, valables 30 jours, 5 appareils maximum par compte.
    - Les condensats de mot de passe, sels et jetons de session ne sont jamais exposés aux clients.
    - Rejoindre un salon avec son compte exige le jeton de session : impossible de se faire passer pour un autre joueur.
+   - Code de secours stocké sous forme de condensat, à usage unique ; même message d'erreur pour un pseudo ou un code faux. Changer ou réinitialiser son mot de passe révoque toutes les sessions.
 3. **Exclusion Git Étanche** :
    - Le dossier `data/*` est entièrement exclu du versionnement Git pour protéger les données locales de compte.
    - Écriture atomique de `accounts.json` (fichier temporaire puis renommage) : pas de fichier corrompu en cas de coupure. Un fichier illisible est mis de côté au lieu d'être écrasé.
 4. **Protections Anti-Abus & Robustesse** :
    - **Rate Limiting** : Limiteur de débit à fenêtre glissante sur l'authentification (un seul compteur HTTP + Socket.IO par IP), plus un verrouillage par compte après 10 échecs en 15 minutes. Mots de passe de 8 caractères minimum, les plus courants refusés. La déconnexion révoque la session côté serveur (`POST /api/auth/logout`).
-   - **Protection DoS** : Limite stricte de taille des requêtes JSON (10 ko, 200 ko pour l'envoi d'avatar) et des messages Socket.IO (256 ko). Un message Socket.IO mal formé ne peut pas arrêter le serveur. Création de salons limitée (20 par appareil toutes les 10 minutes, 1 000 au total, un seul par écran), codes de salon erronés limités, changements d'avatar et d'équipe limités en fréquence, caches bornés.
+   - **Protection DoS** : Limite stricte de taille des requêtes JSON (10 ko, 200 ko pour l'envoi d'avatar) et des messages Socket.IO (256 ko). Un message Socket.IO mal formé ne peut pas arrêter le serveur. Création de salons limitée (20 par appareil toutes les 10 minutes, 1 000 au total, un seul par écran), codes de salon à 5 caractères (plus de 33 millions de combinaisons) et essais erronés limités, changements d'avatar et d'équipe limités en fréquence, caches bornés.
    - **Anti-triche** : propositions aux identifiants aléatoires et extraits servis par un lien opaque (`/api/audio/<jeton>`) : rien dans les données d'une manche ne trahit la bonne réponse. Un compte n'occupe qu'une place par salon, et une partie jouée seul ne compte pas comme victoire.
    - **Même origine uniquement** : aucune politique CORS ouverte, l'API n'est utilisable que depuis le site lui-même.
    - **Derrière un proxy** : l'IP réelle n'est lue dans `X-Forwarded-For` (dernière adresse, ajoutée par le proxy) que si `TRUST_PROXY` est activé (sinon un joueur pourrait contourner le limiteur de débit).
    - **Protection XSS & Injections** : Validation regex stricte des pseudonymes (2 à 16 caractères), échappement HTML systématique sur toutes les vues, avatars limités aux icônes du jeu et aux photos JPEG/PNG/WebP encodées (aucun lien externe).
    - **En-têtes HTTP sécurisés** : `Content-Security-Policy` (aucun script en ligne ni CDN : les confettis sont servis localement), `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Permissions-Policy`, HSTS en HTTPS.
-   - **Confidentialité** : les selfies n'apparaissent pas dans le classement global public (seulement pour soi et ses amis mutuels).
+   - **Confidentialité** : les selfies n'apparaissent pas dans le classement global public (seulement pour soi et ses amis mutuels). Les identifiants de compte ne sont jamais envoyés aux autres joueurs : le profil d'un joueur ne se consulte que depuis son salon, le temps de la partie.
 
 ---
 
@@ -213,10 +219,12 @@ blind-test/
 │   │   ├── leaderboard.js     # Fenêtre du classement global
 │   │   ├── a11y.js            # Accessibilité clavier des éléments cliquables
 │   │   ├── friends.js         # Fenêtre « Amis & rivaux » (manette)
+│   │   ├── account.js         # Sécurité du compte : mot de passe, code de secours, suppression
 │   │   ├── hostless.js        # Mode sans écran hôte (manette du chef de salon)
 │   │   ├── cursor.js          # Curseur néon personnalisé avec traînée sur canvas
 │   │   └── wakelock.js        # Anti-veille écran (Screen Wake Lock API)
 │   ├── host.html              # Vue grand écran hôte
+│   ├── legal.html             # Mentions légales et politique de confidentialité
 │   └── index.html             # Vue joueur smartphone
 └── tests/
     ├── run-all.js             # Lance tous les tests (port et données isolés par test)
@@ -236,7 +244,10 @@ blind-test/
     ├── test-friends.js        # Amis & rivaux
     ├── test-pause.js          # Pause et reprise
     ├── test-kick.js           # Exclusion d'un joueur
-    └── test-hostless.js       # Mode sans écran hôte
+    ├── test-hostless.js       # Mode sans écran hôte
+    ├── test-account-security.js # Mot de passe oublié, changement de mot de passe, suppression du compte
+    ├── test-profile-privacy.js  # Profils visibles seulement dans le salon
+    └── test-pages.js          # Pages (dont mentions légales) et en-têtes de sécurité
 ```
 
 ---
