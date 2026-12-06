@@ -60,6 +60,7 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
   - Bouton pour passer à la suite dès que tout le monde a répondu.
   - **Pause / reprise** à tout moment (bouton ou touche P) : chrono et musique figés, réponses bloquées, le temps de pause ne compte pas dans la rapidité.
   - **Exclure un joueur** depuis sa fiche : il ne peut plus revenir dans le salon, ni avec le même pseudo, ni avec le même compte, ni depuis le même téléphone (et, sur le Wi-Fi de la soirée, ni depuis la même adresse IP).
+  - **Verrouiller le salon** (bouton sous le QR code) : plus aucune nouvelle arrivée, les joueurs présents peuvent toujours se reconnecter.
 - **Manette Joueur (Smartphone)** :
   - Interface tactile ultra-réactive conçue pour mobile avec **anti-veille écran** automatique (`Wake Lock API`).
   - **Selfies & 10 filtres déformants** en temps réel (Gros Nez, Mégamind, Tourbillon, Chonky Wide, Girafe, Symétrie, Pixel 8-Bit...).
@@ -86,7 +87,7 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
 Les joueurs peuvent rejoindre en **mode Invité** express ou créer un **Compte joueur** persistant :
 
 - **Code de secours** affiché une seule fois à l'inscription : il permet de choisir un nouveau mot de passe en cas d'oubli (« Mot de passe oublié ? »), puis un nouveau code est donné.
-- Depuis son profil : **changer son mot de passe** (les autres appareils sont déconnectés), générer un nouveau code de secours, ou **supprimer son compte** et toutes ses données.
+- Depuis son profil : **changer son mot de passe** (les autres appareils sont déconnectés et un nouveau code de secours est donné), générer un nouveau code de secours, ou **supprimer son compte** et toutes ses données.
 - **Mentions légales et politique de confidentialité** sur `/mentions-legales` et `/confidentialite`.
 
 ### Niveaux & Titres Honorifiques
@@ -148,14 +149,14 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
    - Jetons de session stockés uniquement sous forme de condensat SHA-256, valables 30 jours, 5 appareils maximum par compte.
    - Les condensats de mot de passe, sels et jetons de session ne sont jamais exposés aux clients.
    - Rejoindre un salon avec son compte exige le jeton de session : impossible de se faire passer pour un autre joueur.
-   - Code de secours stocké sous forme de condensat, à usage unique ; même message d'erreur pour un pseudo ou un code faux. Changer ou réinitialiser son mot de passe révoque toutes les sessions.
+   - Code de secours stocké sous forme de condensat, à usage unique ; même message d'erreur pour un pseudo ou un code faux. Changer ou réinitialiser son mot de passe révoque toutes les sessions et remplace le code de secours.
 3. **Exclusion Git Étanche** :
    - Le dossier `data/*` est entièrement exclu du versionnement Git pour protéger les données locales de compte.
    - Écriture atomique de `accounts.json` (fichier temporaire puis renommage) : pas de fichier corrompu en cas de coupure. Un fichier illisible est mis de côté au lieu d'être écrasé.
 4. **Protections Anti-Abus & Robustesse** :
-   - **Rate Limiting** : Limiteur de débit à fenêtre glissante sur l'authentification (un seul compteur HTTP + Socket.IO par IP), plus un verrouillage par compte après 10 échecs en 15 minutes. Mots de passe de 8 caractères minimum, les plus courants refusés. La déconnexion révoque la session côté serveur (`POST /api/auth/logout`).
-   - **Protection DoS** : Limite stricte de taille des requêtes JSON (10 ko, 200 ko pour l'envoi d'avatar) et des messages Socket.IO (256 ko). Un message Socket.IO mal formé ne peut pas arrêter le serveur. Création de salons limitée (20 par appareil toutes les 10 minutes, 1 000 au total, un seul par écran), codes de salon à 5 caractères (plus de 33 millions de combinaisons) et essais erronés limités, changements d'avatar et d'équipe limités en fréquence, caches bornés.
-   - **Anti-triche** : propositions aux identifiants aléatoires et extraits servis par un lien opaque (`/api/audio/<jeton>`) : rien dans les données d'une manche ne trahit la bonne réponse. Un compte n'occupe qu'une place par salon, et une partie jouée seul ne compte pas comme victoire.
+   - **Rate Limiting** : Limiteur de débit à fenêtre glissante sur l'authentification (un seul compteur HTTP + Socket.IO par IP), plus un verrouillage par compte et par adresse après 10 échecs en 15 minutes (100 toutes adresses confondues) : un tiers ne peut pas bloquer la connexion, la réinitialisation ni la suppression d'un compte. En IPv6, les limites s'appliquent au bloc /64. Mots de passe de 8 caractères minimum, les plus courants refusés. La déconnexion révoque la session côté serveur (`POST /api/auth/logout`).
+   - **Protection DoS** : Limite stricte de taille des requêtes JSON (10 ko, 200 ko pour l'envoi d'avatar) et des messages Socket.IO (256 ko). Un message Socket.IO mal formé ne peut pas arrêter le serveur. Création de salons limitée (20 par appareil toutes les 10 minutes, 5 ouverts en même temps par adresse, 1 000 au total, un seul par écran, fermeture des salons vides après une heure), 40 joueurs par salon et 30 arrivées par minute et par adresse, photos des joueurs envoyées par lien (`/api/avatar/<empreinte>`, téléchargées une fois) au lieu d'être recopiées dans chaque liste, codes de salon à 5 caractères (plus de 33 millions de combinaisons) et essais erronés limités, changements d'avatar et d'équipe limités en fréquence, caches bornés.
+   - **Anti-triche** : propositions aux identifiants aléatoires et extraits servis par un lien opaque (`/api/audio/<jeton>`) : rien dans les données d'une manche ne trahit la bonne réponse. Un compte n'occupe qu'une place par salon, et une partie jouée seul (ou face à des invités qui ne répondent jamais) ne compte pas comme victoire.
    - **Même origine uniquement** : aucune politique CORS ouverte, l'API n'est utilisable que depuis le site lui-même.
    - **Derrière un proxy** : l'IP réelle n'est lue dans `X-Forwarded-For` (dernière adresse, ajoutée par le proxy) que si `TRUST_PROXY` est activé (sinon un joueur pourrait contourner le limiteur de débit).
    - **Protection XSS & Injections** : Validation regex stricte des pseudonymes (2 à 16 caractères), échappement HTML systématique sur toutes les vues, avatars limités aux icônes du jeu et aux photos JPEG/PNG/WebP encodées (aucun lien externe).
@@ -198,7 +199,8 @@ blind-test/
 │   ├── middleware/
 │   │   └── rateLimiter.js     # Limiteur de débit à fenêtre glissante anti force-brute
 │   ├── utils/
-│   │   ├── clientIp.js        # IP du client (prise en compte de TRUST_PROXY)
+│   │   ├── clientIp.js        # IP du client (prise en compte de TRUST_PROXY) et clé des limiteurs
+│   │   ├── avatarStore.js     # Photos des joueurs servies par lien
 │   │   └── sanitize.js        # Validation des avatars
 │   └── services/
 │       ├── deezerService.js   # Client Deezer API : cache, Mix, recherche de playlists
@@ -247,6 +249,7 @@ blind-test/
     ├── test-hostless.js       # Mode sans écran hôte
     ├── test-account-security.js # Mot de passe oublié, changement de mot de passe, suppression du compte
     ├── test-profile-privacy.js  # Profils visibles seulement dans le salon
+    ├── test-room-flood.js     # Salon inondé : photos par lien, plafonds, salons inactifs, IPv6
     └── test-pages.js          # Pages (dont mentions légales) et en-têtes de sécurité
 ```
 
