@@ -25,9 +25,9 @@ function getJson(url) {
 async function run() {
   console.log('--- TEST DU CLASSEMENT GLOBAL ---');
   const suffix = Math.floor(Math.random() * 10000);
-  const champion = await accountManager.register(`Champion${suffix}`, 'secret123', 'fox');
-  const regular = await accountManager.register(`Regulier${suffix}`, 'secret123', 'cat');
-  const newbie = await accountManager.register(`Novice${suffix}`, 'secret123', 'owl');
+  const champion = await accountManager.register(`Champion${suffix}`, 'secret123', 'fox', { showInLeaderboard: true });
+  const regular = await accountManager.register(`Regulier${suffix}`, 'secret123', 'cat', { showInLeaderboard: true });
+  const newbie = await accountManager.register(`Novice${suffix}`, 'secret123', 'owl', { showInLeaderboard: true });
 
   for (let i = 0; i < 3; i++) {
     accountManager.recordGameEnd(champion.user.id, { score: 8000, rank: 1, totalPlayers: 4, roundsTotal: 10, correctCount: 8, themeId: 'disney' });

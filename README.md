@@ -34,6 +34,7 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
 | `PORT` | Port d'écoute (3000 par défaut) |
 | `HOST` | Interface d'écoute (`0.0.0.0` par défaut : tout le réseau). Mettre `127.0.0.1` derrière un proxy installé sur la même machine |
 | `PUBLIC_URL` | Adresse publique affichée et encodée dans le QR code |
+| `RESPONSABLE` et `CONTACT` | Nom et moyen de contact de la personne qui héberge le serveur, affichés sur la page légale. **À renseigner dès que le jeu est ouvert au public** (voir [docs/RGPD.md](docs/RGPD.md)) |
 | `TRUST_PROXY` | `1` si le serveur est derrière un proxy de confiance (reverse proxy, tunnel) : l'IP réelle des joueurs est alors lue dans `X-Forwarded-For`. **Indispensable derrière un proxy** : sinon tous les joueurs partagent les mêmes limites (un avertissement s'affiche au démarrage) |
 | `MELOVIX_DATA_DIR` | Dossier de stockage des comptes (`data/` par défaut) |
 
@@ -71,8 +72,8 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
   - Notifications toasts en direct lors des gains de succès ou montées de niveau.
   - **Rejoindre une partie déjà lancée** : le joueur entre à la manche suivante (en spectateur en mode Survie).
   - Récapitulatif personnel de ses réponses en fin de partie.
-- **Classement global** : top des comptes par niveau, victoires, points cumulés ou précision, consultable depuis l'écran hôte et la manette.
-- **Amis & rivaux** : chaque compte peut suivre jusqu'à 50 joueurs (par pseudo ou depuis le classement global), voir son classement entre amis et son rival du moment (l'ami juste devant, avec l'écart d'XP à combler).
+- **Classement public** (seulement les joueurs qui l'ont choisi) : top des comptes par niveau, victoires, points cumulés ou précision, consultable depuis l'écran hôte et la manette.
+- **Amis & rivaux** : chaque compte peut suivre jusqu'à 50 joueurs (par pseudo ou depuis le classement global), voir son classement entre amis (scores visibles quand l'amitié est réciproque) et son rival du moment (l'ami juste devant, avec l'écart d'XP à combler).
 - **Mode sans écran hôte** : pas de télé ? Un joueur crée la partie depuis son téléphone et devient chef de salon (réglages, lancement, pause, rejouer). La musique est jouée sur les téléphones et la manche se termine dès que tout le monde a répondu.
 - **Accessibilité** :
   - Navigation complète au clavier, avec un contour de focus visible.
@@ -89,7 +90,7 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
 Les joueurs peuvent rejoindre en **mode Invité** express ou créer un **Compte joueur** persistant :
 
 - **Code de secours** affiché une seule fois à l'inscription : il permet de choisir un nouveau mot de passe en cas d'oubli (« Mot de passe oublié ? »), puis un nouveau code est donné.
-- Depuis son profil : **changer son mot de passe** (les autres appareils sont déconnectés et un nouveau code de secours est donné), générer un nouveau code de secours, **télécharger ses données** (fichier JSON), ou **supprimer son compte** et toutes ses données.
+- Depuis son profil : **changer son mot de passe** (les autres appareils sont déconnectés et un nouveau code de secours est donné), **changer de pseudo**, choisir d'apparaître ou non dans le classement public, générer un nouveau code de secours, **télécharger ses données** (fichier JSON), ou **supprimer son compte** et toutes ses données.
 - **Mentions légales et politique de confidentialité** sur `/mentions-legales` et `/confidentialite`.
 
 ### Niveaux & Titres Honorifiques
@@ -146,6 +147,10 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
    - Restent un pseudo, un avatar ou un selfie facultatif, les statistiques de jeu et, en mémoire seulement, l'adresse IP (limites anti-abus) : le détail est dans la page de confidentialité.
    - Les adresses IP ne sont jamais persistées sur disque.
    - Photos effacées du serveur dès qu'elles ne servent plus (photo remplacée, joueur parti, salon fermé).
+   - Classement public sur accord uniquement ; statistiques visibles des seuls amis mutuels et joueurs du salon.
+   - Comptes effacés après deux ans sans connexion.
+   - Pochettes et extraits relayés par le serveur : l'appareil des joueurs ne contacte aucun tiers.
+   - Guide pour les personnes qui hébergent un serveur, avec registre des traitements : [docs/RGPD.md](docs/RGPD.md).
    - Copie des données du compte en libre-service (`GET /api/auth/export`), sans aucun secret, même haché.
    - Suppression du compte en libre-service (mot de passe exigé) : profil, statistiques, sessions et présence dans les listes d'amis effacés.
 2. **Cryptographie & Mots de Passe** :
@@ -167,7 +172,7 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
    - **Même origine uniquement** : aucune politique CORS ouverte, l'API n'est utilisable que depuis le site lui-même.
    - **Derrière un proxy** : l'IP réelle n'est lue dans `X-Forwarded-For` (dernière adresse, ajoutée par le proxy) que si `TRUST_PROXY` est activé (sinon un joueur pourrait contourner le limiteur de débit).
    - **Protection XSS & Injections** : Validation regex stricte des pseudonymes (2 à 16 caractères), échappement HTML systématique sur toutes les vues, avatars limités aux icônes du jeu et aux photos JPEG/PNG/WebP encodées (aucun lien externe).
-   - **En-têtes HTTP sécurisés** : `Content-Security-Policy` (aucun script en ligne ni CDN : les confettis sont servis localement ; images limitées à ce serveur et à Deezer), `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Permissions-Policy`, HSTS en HTTPS.
+   - **En-têtes HTTP sécurisés** : `Content-Security-Policy` (aucun script en ligne ni CDN : les confettis sont servis localement ; images, sons et polices limités à ce serveur), `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Permissions-Policy`, HSTS en HTTPS.
    - **Confidentialité** : les selfies n'apparaissent pas dans le classement global public (seulement pour soi et ses amis mutuels). Les identifiants de compte ne sont jamais envoyés aux autres joueurs : le profil d'un joueur ne se consulte que depuis son salon, le temps de la partie.
 
 ---
@@ -210,6 +215,7 @@ blind-test/
 │   │   ├── avatarStore.js     # Photos des joueurs servies par lien
 │   │   └── sanitize.js        # Validation des avatars
 │   └── services/
+│       ├── imageRelay.js      # Pochettes relayées, pour que Deezer ne voie pas les joueurs
 │       ├── deezerService.js   # Client Deezer API : cache, Mix, recherche de playlists
 │       ├── gameContent.js     # Catégories, difficultés et construction des choix de réponse
 │       ├── roomManager.js     # Gestion des salons, reconnexions, manches, scores et récap
@@ -226,6 +232,7 @@ blind-test/
 │   │   ├── icons.js           # Bibliothèque d'icônes et avatars SVG
 │   │   ├── score-chart.js     # Graphique d'évolution des scores
 │   │   ├── recap.js           # Récapitulatif des morceaux de fin de partie
+│   │   ├── legal.js           # Page légale : effacer les données de l'appareil
 │   │   ├── leaderboard.js     # Fenêtre du classement global
 │   │   ├── a11y.js            # Accessibilité clavier des éléments cliquables
 │   │   ├── friends.js         # Fenêtre « Amis & rivaux » (manette)
@@ -258,6 +265,7 @@ blind-test/
     ├── test-account-security.js # Mot de passe oublié, changement de mot de passe, suppression du compte
     ├── test-profile-privacy.js  # Profils visibles seulement dans le salon
     ├── test-account-export.js # Télécharger mes données : contenu complet, aucun secret
+    ├── test-rgpd.js           # RGPD : accords, rectification, conservation, aucun tiers contacté
     ├── test-account-races.js  # Demandes simultanées sur un compte, sauvegardes, entretien
     ├── test-audio-relay.js    # Extraits : coupure de Deezer, connexions libérées
     ├── test-photos.js         # Photos : mémoire plafonnée, effacement, limites

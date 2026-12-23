@@ -42,7 +42,7 @@ async function run() {
   console.log('✅ Aucun secret, aucune donnée privée des amis');
 
   // 3. Un nouveau champ du compte doit être exporté, ou écarté ici en connaissance de cause.
-  const exported = ['id', 'username', 'avatar', 'createdAt', 'lastLoginAt', 'passwordChangedAt', 'recoveryCreatedAt', 'sessions', 'stats', 'progression', 'achievements', 'friends'];
+  const exported = ['id', 'username', 'avatar', 'createdAt', 'lastLoginAt', 'passwordChangedAt', 'recoveryCreatedAt', 'sessions', 'showInLeaderboard', 'stats', 'progression', 'achievements', 'friends'];
   const secret = ['passwordHash', 'passwordAlgo', 'salt', 'recoveryHash'];
   const unknown = Object.keys(stored).filter(k => !exported.includes(k) && !secret.includes(k));
   assert(unknown.length === 0, `Champs du compte absents de la copie : ${unknown.join(', ')}`);

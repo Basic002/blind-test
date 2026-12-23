@@ -36,8 +36,8 @@ async function run() {
   console.log('--- TEST DES AMIS & RIVAUX ---');
   const suffix = Math.floor(Math.random() * 10000);
   const me = await accountManager.register(`Moi${suffix}`, 'secret123', 'fox');
-  const ahead = await accountManager.register(`Devant${suffix}`, 'secret123', 'tiger');
-  const behind = await accountManager.register(`Derriere${suffix}`, 'secret123', 'rocket');
+  const ahead = await accountManager.register(`Devant${suffix}`, 'secret123', 'tiger', { showInLeaderboard: true });
+  const behind = await accountManager.register(`Derriere${suffix}`, 'secret123', 'rocket', { showInLeaderboard: true });
 
   accountManager.recordGameEnd(ahead.user.id, { score: 9000, rank: 1, totalPlayers: 2, roundsTotal: 10, correctCount: 9, themeId: 'disney' });
   accountManager.recordGameEnd(ahead.user.id, { score: 9000, rank: 1, totalPlayers: 2, roundsTotal: 10, correctCount: 9, themeId: 'disney' });

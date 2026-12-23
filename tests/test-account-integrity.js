@@ -29,7 +29,7 @@ async function run() {
   // Aucun appel réel à Deezer : les morceaux de ce test sont inventés.
   global.fetch = async () => { throw new Error('hors ligne (test)'); };
   const suffix = Math.floor(Math.random() * 10000);
-  const account = await accountManager.register(`Integre${suffix}`, 'secret123', 'fox');
+  const account = await accountManager.register(`Integre${suffix}`, 'secret123', 'fox', { showInLeaderboard: true });
 
   const solo = accountManager.recordGameEnd(account.user.id, { score: 9000, rank: 1, totalPlayers: 1, roundsTotal: 5, correctCount: 5, themeId: 'disney' });
   assert(solo.stats.gamesWon === 0 && solo.stats.podiums === 0, 'Une partie en solo ne doit compter ni victoire ni podium');

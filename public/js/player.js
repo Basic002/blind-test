@@ -314,6 +314,24 @@ function updateAccountAvatar(newAvatar) {
   syncAvatarPickersUI(newAvatar);
 }
 
+// Efface la photo gardée sur cet appareil (compte supprimé).
+function forgetLocalSelfie() {
+  try { localStorage.removeItem('blindtest_custom_selfie'); } catch (e) {}
+  authSelectedAvatar = 'fox';
+  selectedAvatar = 'fox';
+  for (const place of ['guest', 'auth', 'profile']) {
+    const preview = document.getElementById(`selfie-${place}-preview`);
+    if (preview) preview.innerHTML = renderAvatar('fox', 40);
+    const title = document.getElementById(`selfie-${place}-title`);
+    if (title) title.textContent = 'Prendre un selfie';
+    const sub = document.getElementById(`selfie-${place}-sub`);
+    if (sub) sub.textContent = 'Utilise ta photo comme avatar';
+    const filter = document.getElementById(`btn-selfie-filter-${place}`);
+    if (filter) filter.style.display = 'none';
+  }
+  syncAvatarPickersUI('fox');
+}
+
 function applyGuestSelfie(dataUrl, shouldSelect = true) {
   if (!dataUrl) return;
   try {
@@ -986,9 +1004,11 @@ if (authSwitchMode) {
       document.getElementById('btn-auth-submit').textContent = 'Créer mon compte';
       document.getElementById('auth-avatar-picker-group').style.display = 'block';
       document.getElementById('auth-privacy-notice').style.display = 'block';
+      document.getElementById('auth-leaderboard-choice').style.display = 'flex';
     } else {
       authFormMode = 'login';
       document.getElementById('auth-privacy-notice').style.display = 'none';
+      document.getElementById('auth-leaderboard-choice').style.display = 'none';
       document.getElementById('auth-form-title').textContent = 'Connexion';
       authSwitchMode.textContent = 'Créer un compte';
       document.getElementById('btn-auth-submit').textContent = 'Se connecter';
@@ -1090,10 +1110,11 @@ async function handleAuthSubmit() {
     btnAuthSubmit.textContent = 'Chargement...';
   }
 
+  const showInLeaderboard = document.getElementById('auth-show-leaderboard').checked;
   try {
     const endpoint = authFormMode === 'register' ? '/api/auth/register' : '/api/auth/login';
     const payload = authFormMode === 'register'
-      ? { username, password, avatar: authSelectedAvatar }
+      ? { username, password, avatar: authSelectedAvatar, showInLeaderboard }
       : { username, password };
 
     const controller = new AbortController();
@@ -1125,7 +1146,7 @@ async function handleAuthSubmit() {
   } catch (err) {
     if (!err.fromServer && socket && socket.connected) {
       if (authFormMode === 'register') {
-        socket.emit('auth_register', { username, password, avatar: authSelectedAvatar });
+        socket.emit('auth_register', { username, password, avatar: authSelectedAvatar, showInLeaderboard });
       } else {
         socket.emit('auth_login', { username, password });
       }

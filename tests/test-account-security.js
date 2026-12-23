@@ -128,6 +128,8 @@ async function run() {
   const friend = await accountManager.register(`Ami${suffix}`, 'motDePasseAmi', 'tiger');
   accountManager.addFriend(friend.user.id, name);
   accountManager.recordGameEnd(loggedIn.user.id, { score: 5000, rank: 1, totalPlayers: 2, roundsTotal: 5, correctCount: 4, themeId: 'disney' });
+  accountManager.setLeaderboardVisibility(loggedIn.user.id, true);
+  assert(accountManager.getLeaderboard('xp', 1000).some(p => p.username === name), 'Le compte figure dans le classement avant la suppression');
 
   const host = io(BASE, { reconnection: false });
   await once(host, 'connect');

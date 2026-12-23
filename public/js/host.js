@@ -2005,7 +2005,8 @@ socket.on('round_start_host', (data) => {
     if (data.allAnswered) showSkipRoundButton();
   }
 
-  currentAudioFallback = data.fallbackPreview || null;
+  // Second essai par le même serveur : l'extrait n'est jamais demandé directement à Deezer.
+  currentAudioFallback = new URL(`${data.audioPreview}?essai=2`, window.location.href).href;
   audioPlayer.pause();
   audioPlayer.volume = parseFloat(volumeSlider.value);
   audioPlayer.src = takePreloadedAudio(data.audioPreview);

@@ -105,7 +105,7 @@
       const canAddFriends = Boolean(window.melovixFriends && window.melovixFriends.isLoggedIn());
       status.textContent = players.length
         ? (currentSort === 'accuracy' ? 'Joueurs ayant donné au moins 20 réponses.' : '')
-        : 'Aucun joueur classé pour le moment : crée un compte et joue une partie !';
+        : 'Aucun joueur classé pour le moment. Pour y figurer : joue une partie avec un compte et active « Apparaître dans le classement public » dans ton profil.';
       list.innerHTML = players.map(p => `
         <li class="leaderboard-global-row">
           <span class="leaderboard-global-rank" aria-label="Rang ${p.rank}">${p.rank <= 3 ? ['🥇', '🥈', '🥉'][p.rank - 1] : p.rank}</span>

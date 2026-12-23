@@ -33,6 +33,9 @@ const DUMMY_SALT = crypto.randomBytes(16).toString('hex');
 const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_SESSIONS_PER_USER = 5;
 const MAX_FRIENDS = 50;
+// Compte sans aucune connexion depuis deux ans : effacé (RGPD, conservation limitée). Une session
+// dure 30 jours au plus, donc un joueur actif se reconnecte bien avant.
+const INACTIVE_ACCOUNT_MS = 2 * 365 * 24 * 60 * 60 * 1000;
 // Nombre total de comptes : tout est gardé en mémoire et réécrit à chaque sauvegarde.
 const MAX_ACCOUNTS = 20000;
 const SAVE_RETRY_DELAY_MS = 5000;
@@ -50,6 +53,20 @@ function generateRecoveryCode() {
 
 function normalizeRecoveryCode(code) {
   return typeof code === 'string' ? code.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+}
+
+function cleanUsername(username) {
+  if (typeof username !== 'string') {
+    throw new Error('Le pseudo est invalide.');
+  }
+  const clean = username.trim();
+  if (!clean || clean.length < 2 || clean.length > 16) {
+    throw new Error('Le pseudo doit contenir entre 2 et 16 caractères.');
+  }
+  if (!USERNAME_REGEX.test(clean)) {
+    throw new Error('Le pseudo ne peut contenir que des lettres, chiffres, espaces, tirets et underscores.');
+  }
+  return clean;
 }
 
 function validateNewPassword(password, username) {
@@ -98,6 +115,7 @@ class AccountManager {
     this.flushCount = 0;
     this.accountLocks = new Map();
     this.initStorage();
+    this.purgeInactiveAccounts();
     this.housekeeping = setInterval(() => this.runHousekeeping(), HOUSEKEEPING_MS);
     if (this.housekeeping.unref) this.housekeeping.unref();
   }
@@ -118,7 +136,15 @@ class AccountManager {
       changed = true;
     }
     if (changed) this.saveStorage();
+    this.purgeInactiveAccounts(now);
     this.purgeOldBackups(now);
+  }
+
+  purgeInactiveAccounts(now = Date.now()) {
+    for (const user of [...this.accounts.values()]) {
+      const lastSeen = user.lastLoginAt || user.createdAt;
+      if (lastSeen && now - lastSeen > INACTIVE_ACCOUNT_MS) this.removeAccount(user);
+    }
   }
 
   // Opérations sensibles d'un même compte exécutées l'une après l'autre : deux demandes
@@ -341,6 +367,7 @@ class AccountManager {
       avatar: user.avatar,
       createdAt: user.createdAt,
       hasRecoveryCode: Boolean(user.recoveryHash),
+      showInLeaderboard: user.showInLeaderboard === true,
       stats: user.stats,
       progression: {
         xp: user.progression.xp,
@@ -354,23 +381,15 @@ class AccountManager {
     };
   }
 
-  async register(username, password, avatar = 'fox') {
-    if (typeof username !== 'string') {
-      throw new Error('Le pseudo est invalide.');
-    }
-    const cleanUsername = username.trim();
-    if (!cleanUsername || cleanUsername.length < 2 || cleanUsername.length > 16) {
-      throw new Error('Le pseudo doit contenir entre 2 et 16 caractères.');
-    }
-    if (!USERNAME_REGEX.test(cleanUsername)) {
-      throw new Error('Le pseudo ne peut contenir que des lettres, chiffres, espaces, tirets et underscores.');
-    }
-
-    validateNewPassword(password, cleanUsername);
+  // showInLeaderboard : le classement est visible de tous, un compte n'y figure que si son
+  // titulaire l'a demandé (RGPD, protection des données par défaut).
+  async register(username, password, avatar = 'fox', { showInLeaderboard = false } = {}) {
+    const name = cleanUsername(username);
+    validateNewPassword(password, name);
 
     const cleanAvatar = sanitizeAvatar(avatar);
 
-    const lower = cleanUsername.toLowerCase();
+    const lower = name.toLowerCase();
     if (this.usernameIndex.has(lower)) {
       throw new Error('Ce pseudonyme est déjà utilisé.');
     }
@@ -387,12 +406,13 @@ class AccountManager {
     }
     const user = {
       id,
-      username: cleanUsername,
+      username: name,
       passwordHash,
       passwordAlgo: 'scrypt',
       salt,
       avatar: cleanAvatar,
       sessions: [],
+      showInLeaderboard: showInLeaderboard === true,
       createdAt: Date.now(),
       lastLoginAt: Date.now(),
       stats: {
@@ -606,6 +626,37 @@ class AccountManager {
     });
   }
 
+  // Droit de rectification : le pseudo est une donnée personnelle.
+  async changeUsername(userId, password, username) {
+    return this.withAccountLock(userId, async () => {
+      const user = this.accounts.get(userId);
+      if (!user) throw new Error('Compte introuvable.');
+      const name = cleanUsername(username);
+      await this.checkPasswordForAction(user, password);
+      if (name === user.username) throw new Error('C\'est déjà ton pseudo.');
+      if (password.toLowerCase() === name.toLowerCase()) {
+        throw new Error('Ton pseudo ne peut pas être identique à ton mot de passe.');
+      }
+      const owner = this.usernameIndex.get(name.toLowerCase());
+      if (owner && owner !== userId) throw new Error('Ce pseudonyme est déjà utilisé.');
+      const previous = user.username.toLowerCase();
+      this.usernameIndex.delete(previous);
+      this.usernameIndex.set(name.toLowerCase(), userId);
+      this.clearLoginFailures(previous);
+      user.username = name;
+      this.saveStorage();
+      return this.sanitizeUser(user);
+    });
+  }
+
+  setLeaderboardVisibility(userId, visible) {
+    const user = this.accounts.get(userId);
+    if (!user) throw new Error('Compte introuvable.');
+    user.showInLeaderboard = visible === true;
+    this.saveStorage();
+    return this.sanitizeUser(user);
+  }
+
   async regenerateRecoveryCode(userId, password) {
     return this.withAccountLock(userId, async () => {
       const user = this.accounts.get(userId);
@@ -715,6 +766,7 @@ class AccountManager {
         derniereConnexion: date(user.lastLoginAt),
         motDePasseChangeLe: date(user.passwordChangedAt),
         codeDeSecoursCreeLe: date(user.recoveryCreatedAt),
+        visibleDansLeClassement: user.showInLeaderboard === true,
         sessionsOuvertes: (user.sessions || []).map(s => ({ expireLe: date(s.expiresAt) }))
       },
       progression: { xp: user.progression?.xp || 0, niveau: levelInfo.level, titre: levelInfo.title },
@@ -919,6 +971,7 @@ class AccountManager {
     const safeLimit = Math.min(50, Math.max(1, Number(limit) || 20));
 
     return Array.from(this.accounts.values())
+      .filter(u => u.showInLeaderboard === true)
       .filter(u => (u.stats?.gamesPlayed || 0) > 0)
       .filter(u => key !== 'accuracy' || (u.stats?.totalAnswers || 0) >= MIN_ANSWERS_FOR_ACCURACY)
       .sort((a, b) => valueOf(b) - valueOf(a) || (b.progression?.xp || 0) - (a.progression?.xp || 0))
@@ -980,6 +1033,9 @@ class AccountManager {
     return this.getFriends(userId);
   }
 
+  // Suivre quelqu'un ne suffit pas pour voir son niveau et ses statistiques : il faut qu'il suive
+  // en retour, ou qu'il ait choisi de figurer dans le classement public. Sinon, seul le pseudo
+  // (déjà connu de celui qui l'a saisi) est renvoyé.
   // Classement du joueur parmi ses amis (par XP) et son rival : l'ami juste devant lui,
   // ou, s'il est en tête, celui qui le talonne.
   getFriends(userId) {
@@ -991,7 +1047,12 @@ class AccountManager {
       this.saveStorage();
     }
 
-    const ranking = [user, ...friendIds.map(id => this.accounts.get(id))]
+    const isVisible = u => u.id === userId || u.showInLeaderboard === true
+      || (Array.isArray(u.friends) && u.friends.includes(userId));
+    const people = [user, ...friendIds.map(id => this.accounts.get(id))];
+    const pending = people.filter(u => !isVisible(u))
+      .map(u => ({ id: u.id, username: u.username, avatar: 'headphones', isMe: false, isMutual: false, isPending: true }));
+    const ranking = people.filter(isVisible)
       .map(u => {
         const isMe = u.id === userId;
         const isMutual = !isMe && Array.isArray(u.friends) && u.friends.includes(userId);
@@ -1012,7 +1073,7 @@ class AccountManager {
       };
     }
 
-    return { friends: ranking, rival, myRank: myIndex + 1, maxFriends: MAX_FRIENDS };
+    return { friends: [...ranking, ...pending], rival, myRank: myIndex + 1, maxFriends: MAX_FRIENDS };
   }
 
   getAchievementsForUser(userId) {

@@ -28,7 +28,7 @@ async function run() {
   await wait(800);
   const baseUrl = `http://localhost:${PORT}`;
   const suffix = Math.floor(Math.random() * 10000);
-  const account = await accountManager.register(`Discret${suffix}`, 'motDePasseDiscret', 'fox');
+  const account = await accountManager.register(`Discret${suffix}`, 'motDePasseDiscret', 'fox', { showInLeaderboard: true });
   accountManager.recordGameEnd(account.user.id, { score: 3000, rank: 1, totalPlayers: 2, roundsTotal: 5, correctCount: 3, themeId: 'disney' });
 
   const host = await connect(baseUrl);

@@ -24,7 +24,7 @@
     const mine = new Map((Array.isArray(myRounds) ? myRounds : []).map(r => [r.round, r]));
 
     container.innerHTML = rounds.map(r => {
-      const cover = safeUrl(r.cover, 'https://');
+      const cover = safeUrl(r.cover, '/api/image/');
       const deezer = safeUrl(r.deezerUrl, 'https://www.deezer.com/');
       const mainTitle = r.answer || r.title;
       const subtitle = r.answer

@@ -28,6 +28,7 @@
 
       <h3>Hébergement</h3>
       <p>Melovix est conçu pour être lancé par la personne qui organise la partie, sur son propre ordinateur ou sur un serveur qu'elle choisit. Le serveur que tu utilises en ce moment est donc hébergé par l'organisatrice ou l'organisateur de la partie, qui est responsable de son exploitation et des données qu'il conserve.</p>
+      <!-- RESPONSABLE -->
 
       <h3>Propriété intellectuelle</h3>
       <p>Les extraits audio (30 secondes au plus) et les pochettes d'albums proviennent de l'API publique de Deezer et ne servent qu'à faire deviner les morceaux. Tous les droits des auteurs, compositeurs, interprètes, éditeurs et producteurs restent leur propriété. Les illustrations et icônes de l'application sont originales.</p>
@@ -41,24 +42,28 @@
       <ul>
         <li><strong>Données :</strong> pseudo, avatar (icône ou selfie), réponses et scores de la partie.</li>
         <li><strong>Données techniques :</strong> l'adresse IP de ton appareil et l'identifiant aléatoire de ton navigateur (voir plus bas). Ils servent uniquement à faire respecter l'exclusion d'un joueur par l'hôte et à limiter les abus (nombre de tentatives, de salons créés).</li>
-        <li><strong>Conservation :</strong> uniquement en mémoire, le temps du salon. Tout est effacé du serveur à la fermeture du salon, et ta photo dès que tu quittes le salon ou que tu la remplaces ; rien n'est écrit sur le disque. Les appareils qui ont affiché ta photo peuvent la garder dans le cache de leur navigateur pendant une heure au plus. Les compteurs anti-abus liés à ton adresse s'effacent seuls en une demi-heure au plus.</li>
+        <li><strong>Conservation :</strong> uniquement en mémoire, le temps du salon. Tout est effacé du serveur à la fermeture du salon, et ta photo dès que tu quittes le salon ou que tu la remplaces ; rien n'est enregistré dans un fichier. Les appareils qui ont affiché ta photo peuvent la garder dans le cache de leur navigateur pendant une heure au plus. Les compteurs anti-abus liés à ton adresse s'effacent seuls en une demi-heure au plus.</li>
+        <li><strong>Base légale :</strong> l'exécution du service que tu demandes en rejoignant une partie ; pour le selfie, ton consentement, donné en prenant la photo et retiré en choisissant une icône ; pour les données techniques, l'intérêt légitime à protéger le service contre les abus.</li>
         <li><strong>Visibilité :</strong> les joueurs du même salon voient ton pseudo, ton avatar et ton score.</li>
       </ul>
 
       <h3>Avec un compte</h3>
       <ul>
-        <li><strong>Données :</strong> pseudo, mot de passe (stocké uniquement sous forme d'empreinte salée, jamais en clair : scrypt, ou PBKDF2 pour les comptes anciens jusqu'à leur prochaine connexion), avatar ou selfie, statistiques de jeu (par thème, meilleure série, réponse la plus rapide…), niveau, succès et leurs dates, liste d'amis, dates de création, de dernière connexion, de changement de mot de passe et de création du code de secours, empreintes des sessions et du code de secours.</li>
-        <li><strong>Finalité :</strong> garder ta progression d'une partie à l'autre, le classement et les amis. Base légale : l'exécution du service que tu demandes en créant un compte ; pour le selfie, ton choix de l'utiliser (tu peux le remplacer par une icône à tout moment).</li>
-        <li><strong>Conservation :</strong> jusqu'à la suppression du compte. Les sessions expirent au bout de 30 jours.</li>
-        <li><strong>Visibilité :</strong> le classement global, consultable par tous, affiche ton pseudo, ton niveau et tes statistiques, avec une icône à la place de ta photo. Ton selfie n'est visible que par toi, tes amis mutuels et les joueurs de ton salon. Pendant une partie, les joueurs de ton salon peuvent ouvrir ta fiche : pseudo, avatar, niveau, statistiques détaillées, succès et date de création du compte.</li>
+        <li><strong>Données :</strong> pseudo, mot de passe (stocké uniquement sous forme d'empreinte salée, jamais en clair : scrypt, ou PBKDF2 pour les comptes anciens jusqu'à leur prochaine connexion), avatar ou selfie, statistiques de jeu (par thème, meilleure série, réponse la plus rapide…), niveau, succès et leurs dates, liste d'amis, ton choix d'apparaître ou non dans le classement, dates de création, de dernière connexion, de changement de mot de passe et de création du code de secours, empreintes des sessions et du code de secours.</li>
+        <li><strong>Finalité :</strong> garder ta progression d'une partie à l'autre, le classement et les amis. Base légale : l'exécution du service que tu demandes en créant un compte ; pour le selfie et le classement public, ton consentement, que tu peux retirer à tout moment depuis ton profil. Le pseudo et le mot de passe sont nécessaires pour créer un compte ; tout le reste est facultatif, et tu peux toujours jouer comme invité.</li>
+        <li><strong>Conservation :</strong> jusqu'à la suppression du compte, ou deux ans après ta dernière connexion : un compte resté inactif aussi longtemps est effacé automatiquement. Les sessions expirent au bout de 30 jours.</li>
+        <li><strong>Visibilité :</strong> le classement public, consultable par tous, n'affiche ton pseudo, ton niveau et tes statistiques que si tu l'as choisi, et toujours avec une icône à la place de ta photo. Un joueur qui t'ajoute en ami ne voit que ton pseudo tant que tu ne l'as pas ajouté aussi (sauf si tu figures dans le classement public). Ton selfie n'est visible que par toi, tes amis mutuels et les joueurs de ton salon. Pendant une partie, les joueurs de ton salon peuvent ouvrir ta fiche : pseudo, avatar, niveau, statistiques détaillées, succès et date de création du compte.</li>
         <li><strong>Sécurité :</strong> mots de passe hachés, sessions révocables, limitation des tentatives de connexion. Le fichier des comptes est enregistré sur l'ordinateur ou le serveur de l'organisateur ; sous Linux et macOS, il n'est lisible que par le compte qui fait tourner le serveur.</li>
       </ul>
 
       <h3>Services tiers</h3>
       <ul>
-        <li><strong>Deezer :</strong> le serveur interroge l'API de Deezer pour les extraits et les pochettes. Les pochettes et, en secours, certains extraits sont chargés par ton navigateur depuis les serveurs de Deezer, qui voient alors ton adresse IP (<a href="https://www.deezer.com/legal/personal-datas" rel="noopener noreferrer">politique de Deezer</a>).</li>
+        <li><strong>Deezer :</strong> le serveur interroge l'API de Deezer pour les extraits et les pochettes. Il les transmet lui-même à ton appareil : Deezer ne reçoit ni ton adresse IP, ni ton pseudo, ni aucune autre donnée sur toi. Seul un clic sur un lien « Deezer ↗ », en fin de partie, t'emmène sur son site (<a href="https://www.deezer.com/legal/personal-datas" rel="noopener noreferrer">politique de Deezer</a>).</li>
       </ul>
-      <p>Aucune autre donnée n'est transmise à des tiers.</p>
+      <p>Aucune donnée personnelle n'est transmise à des tiers ni envoyée hors de l'Union européenne par Melovix. Si l'organisateur loue un serveur, son hébergeur peut y avoir accès techniquement : demande-lui lequel et où il se trouve. Aucune décision produisant un effet juridique n'est prise automatiquement à partir de tes données.</p>
+
+      <h3>Moins de 15 ans</h3>
+      <p>Si tu as moins de 15 ans, demande l'accord d'un parent avant de créer un compte, d'utiliser un selfie ou d'apparaître dans le classement public. Un parent peut demander l'effacement des données de son enfant à la personne qui héberge le serveur.</p>
     </section>
 
     <section id="stockage">
@@ -71,22 +76,26 @@
         <li>un identifiant aléatoire d'appareil, qui sert uniquement à empêcher un joueur exclu de revenir dans le même salon ;</li>
         <li>de quoi te reconnecter à ta partie après une coupure.</li>
       </ul>
-      <p>Ces informations restent sur ton appareil, à une exception près : l'identifiant d'appareil est envoyé au serveur quand tu rejoins un salon, et gardé en mémoire le temps du salon. Tu peux tout effacer à tout moment depuis les réglages de ton navigateur.</p>
+      <p>Ces informations restent sur ton appareil, à une exception près : l'identifiant d'appareil est envoyé au serveur quand tu rejoins un salon, et gardé en mémoire le temps du salon. Tout ce qui est listé ici est nécessaire au fonctionnement demandé ; rien ne sert à te suivre.</p>
+      <button type="button" id="legal-clear-device" class="btn btn-secondary">Effacer les données de cet appareil</button>
+      <p id="legal-clear-status" role="status" aria-live="polite"></p>
     </section>
 
     <section id="droits">
       <h2>Tes droits</h2>
       <p>Conformément au RGPD, tu disposes d'un droit d'accès, de rectification, d'effacement, de limitation, d'opposition et de portabilité de tes données.</p>
       <ul>
-        <li><strong>Accès et rectification :</strong> ton profil affiche toutes tes données de jeu ; tu peux changer ton avatar et ton mot de passe depuis le profil.</li>
+        <li><strong>Accès et rectification :</strong> ton profil affiche tes données de jeu ; tu peux y changer ton pseudo, ton avatar et ton mot de passe.</li>
         <li><strong>Portabilité :</strong> « Télécharger mes données », dans ton profil, te remet une copie des données de ton compte dans un fichier JSON : profil, photo, statistiques, succès et amis. Ton mot de passe, ton code de secours et tes jetons de connexion n'y figurent pas.</li>
         <li><strong>Effacement :</strong> « Supprimer mon compte », dans ton profil, efface aussitôt et définitivement toutes les données du compte : profil, statistiques, sessions, présence dans les listes d'amis, et ta photo sur le serveur et dans les listes de joueurs du salon où tu joues. Un écran qui l'affiche déjà (podium de fin de partie, par exemple) peut la montrer jusqu'à son prochain changement de page, et le cache du navigateur la garder une heure au plus. Si le fichier des comptes a été un jour endommagé, une copie de secours peut subsister au plus 30 jours sur le serveur avant d'être effacée.</li>
-        <li><strong>Autres demandes :</strong> adresse-toi à la personne qui héberge le serveur, ou à l'éditeur via le dépôt GitHub.</li>
+        <li><strong>Opposition et retrait du consentement :</strong> décoche « Apparaître dans le classement public » dans ton profil, et remplace ton selfie par une icône quand tu veux.</li>
+        <li><strong>Autres demandes :</strong> adresse-toi à la personne qui héberge le serveur, qui doit te répondre dans un délai d'un mois. L'éditeur, via le dépôt GitHub, ne peut répondre que sur le logiciel : il n'a pas accès aux données des serveurs, et un ticket y est public (n'y écris aucune information personnelle).</li>
       </ul>
       <p>Tu peux aussi introduire une réclamation auprès de la CNIL (<a href="https://www.cnil.fr" rel="noopener noreferrer">cnil.fr</a>).</p>
     </section>
 
     <a href="/" class="btn btn-primary legal-back-btn">Retour au jeu</a>
   </main>
+  <script src="/js/legal.js"></script>
 </body>
 </html>

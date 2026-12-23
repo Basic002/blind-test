@@ -346,7 +346,7 @@ async function searchPlaylists(query) {
       id: String(p.id),
       title: String(p.title || 'Sans titre').slice(0, 120),
       nbTracks: Number(p.nb_tracks) || 0,
-      picture: typeof p.picture_medium === 'string' && p.picture_medium.startsWith('https://') ? p.picture_medium : null,
+      pictureUrl: p.picture_medium,
       owner: p.user && p.user.name ? String(p.user.name).slice(0, 60) : null
     }));
 

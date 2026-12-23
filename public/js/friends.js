@@ -113,7 +113,17 @@
       rivalEl.textContent = 'Ajoute des amis pour te mesurer à eux et découvrir ton rival.';
     }
 
-    list.innerHTML = friends.map(f => `
+    list.innerHTML = friends.map(f => f.isPending ? `
+      <li class="leaderboard-global-row">
+        <span class="leaderboard-global-rank" aria-label="Non classé">–</span>
+        <span class="leaderboard-global-avatar" aria-hidden="true">${typeof window.renderAvatar === 'function' ? window.renderAvatar(f.avatar, 32) : ''}</span>
+        <span class="leaderboard-global-name">
+          <strong>${escapeText(f.username)}</strong>
+          <small>Ses scores s'afficheront quand ce joueur t'ajoutera aussi</small>
+        </span>
+        <button type="button" class="friends-remove-btn" data-remove-friend="${escapeText(f.id)}" data-name="${escapeText(f.username)}" aria-label="Retirer ${escapeText(f.username)} de mes amis">✕</button>
+      </li>
+    ` : `
       <li class="leaderboard-global-row ${f.isMe ? 'is-me' : ''}">
         <span class="leaderboard-global-rank" aria-label="Rang ${f.rank}">${f.rank}</span>
         <span class="leaderboard-global-avatar" aria-hidden="true">${typeof window.renderAvatar === 'function' ? window.renderAvatar(f.avatar, 32) : ''}</span>

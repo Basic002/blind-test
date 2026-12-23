@@ -1,6 +1,7 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
+const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { Readable, pipeline } = require('stream');
@@ -11,8 +12,9 @@ const { ACHIEVEMENTS } = require('./config/achievements');
 const { LEVELS } = require('./config/levels');
 const RoomManager = require('./services/roomManager');
 const accountManager = require('./services/accountManager');
-const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter, exportLimiter, audioLimiter, photoLimiter, rejoinFailLimiter, startLimiter } = require('./middleware/rateLimiter');
+const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter, exportLimiter, audioLimiter, imageLimiter, photoLimiter, rejoinFailLimiter, startLimiter } = require('./middleware/rateLimiter');
 const { getPhoto } = require('./utils/avatarStore');
+const { getImage, imageLink } = require('./services/imageRelay');
 const { getFreshTrackPreview, searchPlaylists } = require('./services/deezerService');
 const { getClientIp, rateLimitKey, TRUST_PROXY } = require('./utils/clientIp');
 
@@ -75,9 +77,9 @@ const CONTENT_SECURITY_POLICY = [
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
-  // Pochettes : uniquement depuis Deezer.
-  "img-src 'self' data: blob: https://*.dzcdn.net",
-  "media-src 'self' data: blob: https://*.dzcdn.net",
+  // Pochettes et extraits passent par ce serveur : le navigateur ne contacte aucun tiers.
+  "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
   "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -101,6 +103,22 @@ app.use((req, res, next) => {
 const jsonSmall = express.json({ limit: '10kb' });
 const jsonAvatar = express.json({ limit: '200kb' });
 app.use((req, res, next) => (req.path === '/api/auth/avatar' ? jsonAvatar : jsonSmall)(req, res, next));
+
+// Page légale : le responsable du serveur (celui qui l'héberge) et son contact y sont ajoutés.
+// Le RGPD (article 13) demande de les indiquer dès que le jeu est ouvert au public.
+const escapeHtml = text => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const operator = (process.env.RESPONSABLE || '').trim().slice(0, 200);
+const operatorContact = (process.env.CONTACT || '').trim().slice(0, 200);
+const operatorHtml = operator && operatorContact
+  ? `<p><strong>Responsable de ce serveur et du traitement des données :</strong> ${escapeHtml(operator)}. <strong>Contact :</strong> ${escapeHtml(operatorContact)}.</p>`
+  : '<p>La personne qui héberge ce serveur n\'a pas indiqué ses coordonnées ici : adresse-toi directement à elle.</p>';
+const legalPage = fs.readFileSync(path.join(__dirname, '../public/legal.html'), 'utf8')
+  .replace('<!-- RESPONSABLE -->', () => operatorHtml);
+app.get(['/legal.html', '/mentions-legales', '/confidentialite'], (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('html').send(legalPage);
+});
+
 app.use(express.static(path.join(__dirname, '../public')));
 // Confettis servis localement (paquet npm) plutôt que depuis un CDN tiers sans contrôle d'intégrité.
 app.get('/vendor/confetti.js', (req, res) => {
@@ -117,8 +135,8 @@ app.get('/api/achievements', (req, res) => {
 
 app.post('/api/auth/register', registerLimiter.middleware('register'), async (req, res) => {
   try {
-    const { username, password, avatar } = req.body || {};
-    const result = await accountManager.register(username, password, avatar);
+    const { username, password, avatar, showInLeaderboard } = req.body || {};
+    const result = await accountManager.register(username, password, avatar, { showInLeaderboard });
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -164,6 +182,28 @@ app.post('/api/auth/password', accountActionLimiter.middleware('account'), async
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
+});
+
+app.post('/api/auth/username', accountActionLimiter.middleware('account'), async (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Non authentifié' });
+  try {
+    const { password, username } = req.body || {};
+    const updated = await accountManager.changeUsername(user.id, password, username);
+    leaderboardCache.clear();
+    res.json({ user: updated });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Apparaître ou non dans le classement public : choix du joueur, modifiable à tout moment.
+app.post('/api/auth/leaderboard', searchLimiter.middleware(), (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Non authentifié' });
+  const updated = accountManager.setLeaderboardVisibility(user.id, (req.body || {}).visible);
+  leaderboardCache.clear();
+  res.json({ user: updated });
 });
 
 app.post('/api/auth/recovery-code', accountActionLimiter.middleware('account'), async (req, res) => {
@@ -287,6 +327,19 @@ app.get('/api/avatar/:hash', (req, res) => {
   res.send(photo.body);
 });
 
+// Pochette ou image de playlist, relayée depuis Deezer (voir services/imageRelay).
+app.get('/api/image/:id', imageLimiter.middleware('image'), async (req, res) => {
+  try {
+    const image = await getImage(req.params.id);
+    if (!image) return res.status(404).end();
+    res.setHeader('Content-Type', image.type);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(image.body);
+  } catch (err) {
+    res.status(502).end();
+  }
+});
+
 // Extrait d'un morceau d'une partie en cours, désigné par un jeton opaque : ce n'est plus
 // un relais ouvert vers Deezer, et le lien ne révèle pas quel morceau est joué.
 const AUDIO_HEADERS_TIMEOUT_MS = 10 * 1000;
@@ -321,7 +374,8 @@ app.get('/api/audio/:token', audioLimiter.middleware('audio'), async (req, res) 
     timer = setTimeout(() => controller.abort(), AUDIO_TOTAL_TIMEOUT_MS);
     if (!upstream.ok && upstream.status !== 206) {
       if (upstream.body) upstream.body.cancel().catch(() => {});
-      return res.redirect(302, previewUrl);
+      // Pas de redirection vers Deezer : elle lui donnerait l'adresse IP du joueur.
+      return res.status(502).send('Extrait indisponible');
     }
 
     res.status(upstream.status);
@@ -352,7 +406,8 @@ app.get('/api/deezer/search-playlists', searchLimiter.middleware(), async (req, 
   try {
     const query = typeof req.query.q === 'string' ? req.query.q : '';
     const results = await searchPlaylists(query);
-    res.json({ results });
+    // Liens créés à l'envoi (et non mis en cache) : ils sont ainsi toujours connus du relais.
+    res.json({ results: results.map(({ pictureUrl, ...p }) => ({ ...p, picture: imageLink(pictureUrl) })) });
   } catch (err) {
     res.status(400).json({ error: err.message || 'Recherche impossible' });
   }
@@ -360,10 +415,6 @@ app.get('/api/deezer/search-playlists', searchLimiter.middleware(), async (req, 
 
 app.get('/host', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/host.html'));
-});
-
-app.get(['/mentions-legales', '/confidentialite'], (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/legal.html'));
 });
 
 app.get('/play', (req, res) => {
@@ -566,7 +617,7 @@ io.on('connection', (socket) => {
         return socket.emit('auth_error', { message: rateCheck.message });
       }
       if (!data) throw new Error('Données manquantes');
-      const result = await accountManager.register(data.username, data.password, data.avatar);
+      const result = await accountManager.register(data.username, data.password, data.avatar, { showInLeaderboard: data.showInLeaderboard });
       socket.emit('auth_success', result);
     } catch (err) {
       socket.emit('auth_error', { message: err.message || 'Erreur lors de la création du compte' });
@@ -922,5 +973,8 @@ server.listen(PORT, HOST, () => {
   console.log(`======================================================`);
   console.log(`  Écran Hôte (TV/PC)    : http://localhost:${PORT}/host`);
   console.log(`  Manette Joueur (Mobile): ${baseUrl}`);
+  if (PUBLIC_URL && !(operator && operatorContact)) {
+    console.log('  ⚠️ Serveur public sans RESPONSABLE ni CONTACT : le RGPD demande de les indiquer (voir docs/RGPD.md).');
+  }
   console.log(`======================================================\n`);
 });

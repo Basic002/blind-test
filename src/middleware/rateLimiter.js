@@ -95,6 +95,13 @@ const audioLimiter = new SimpleRateLimiter(
   'Trop d\'extraits demandés. Patiente une minute.'
 );
 
+// Pochettes et images de playlists relayées : une par manche et par écran, plus les recherches.
+const imageLimiter = new SimpleRateLimiter(
+  60 * 1000,
+  900,
+  'Trop d\'images demandées. Patiente une minute.'
+);
+
 // Nouvelles photos d'avatar (les icônes ne sont pas comptées) : jusqu'à 150 Ko chacune.
 const photoLimiter = new SimpleRateLimiter(
   60 * 1000,
@@ -157,6 +164,7 @@ module.exports = {
   SimpleRateLimiter,
   roomLimiter,
   audioLimiter,
+  imageLimiter,
   photoLimiter,
   rejoinFailLimiter,
   startLimiter,

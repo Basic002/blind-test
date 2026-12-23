@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { getTracksForTheme, getFreshTrackPreview, getCachedTrackCover } = require('./deezerService');
+const { imageLink } = require('./imageRelay');
 const { THEMES } = require('../config/themes');
 const { sanitizeAvatar } = require('../utils/sanitize');
 const { publicAvatar, forgetPhoto } = require('../utils/avatarStore');
@@ -256,6 +257,11 @@ const HOST_GRACE_MS = 2 * 60 * 1000;
 const CONNECTION_LOST_REASONS = new Set(['transport close', 'transport error', 'ping timeout']);
 // Mode sans écran : délai avant la révélation quand tout le monde a répondu.
 const HOSTLESS_ALL_ANSWERED_DELAY_MS = 1200;
+
+// Pochette servie par Melovix : l'appareil des joueurs ne contacte jamais Deezer.
+function coverLink(track) {
+  return imageLink(track.cover || getCachedTrackCover(track.id));
+}
 
 const HOST_VIEW_EVENTS = new Set(['round_start_host', 'round_ended_host', 'game_over_host']);
 
@@ -1234,7 +1240,6 @@ class RoomManager {
       survivorsCount: Array.from(room.players.values()).filter(p => !p.isEliminated).length,
       audioPreview: audioUrl,
       themeLabel,
-      fallbackPreview: currentTrack.preview,
       isAnime,
       isDisney,
       isCinema,
@@ -1592,7 +1597,7 @@ class RoomManager {
       answerLabel: category ? category.optionLabel : null,
       title: track.title,
       artist: track.artist,
-      cover: track.cover || getCachedTrackCover(track.id),
+      cover: coverLink(track),
       deezerUrl: /^\d+$/.test(String(track.id)) ? `https://www.deezer.com/track/${track.id}` : null,
       correctCount,
       answeredCount,
@@ -1682,8 +1687,7 @@ class RoomManager {
         isCinema: Boolean(correctTrack.isCinema || round.isCinema),
         isSeries: Boolean(correctTrack.isSeries || round.isSeries),
         isGaming: Boolean(correctTrack.isGaming || round.isGaming),
-        cover: correctTrack.cover || getCachedTrackCover(correctTrack.id),
-        preview: correctTrack.preview
+        cover: coverLink(correctTrack)
       },
       leaderboard,
       teamScores: this.getTeamScores(room),
@@ -1713,7 +1717,7 @@ class RoomManager {
         teamScores: this.getTeamScores(room),
         gameMode: room.settings.gameMode,
         ...(room.hostless ? {
-          cover: correctTrack.cover || getCachedTrackCover(correctTrack.id),
+          cover: coverLink(correctTrack),
           nextAudioPreview: nextTrack ? this.audioUrlFor(room, nextTrack) : null
         } : {}),
         correctTrack: {

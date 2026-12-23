@@ -26,6 +26,17 @@
         <div class="account-error" role="alert"></div>
         <button type="button" id="account-submit-password" class="btn btn-primary account-btn">Changer le mot de passe</button>`
     },
+    username: {
+      title: 'Changer de pseudo',
+      html: `
+        <label class="account-label" for="account-new-name">Nouveau pseudo (2 à 16 caractères)</label>
+        <input type="text" id="account-new-name" class="form-input" maxlength="16" autocomplete="username">
+        <label class="account-label" for="account-name-pw">Mot de passe</label>
+        <input type="password" id="account-name-pw" class="form-input" autocomplete="current-password">
+        <p class="account-help">Tu te connecteras avec ce pseudo. Si tu es dans un salon, il y apparaîtra à ta prochaine arrivée.</p>
+        <div class="account-error" role="alert"></div>
+        <button type="button" id="account-submit-username" class="btn btn-primary account-btn">Changer de pseudo</button>`
+    },
     regen: {
       title: 'Nouveau code de secours',
       html: `
@@ -178,6 +189,15 @@
           closePanel();
         }
       });
+    } else if (btn.id === 'account-submit-username') {
+      withButton(btn, async () => {
+        const data = await post('/api/auth/username', { username: val('#account-new-name').trim(), password: val('#account-name-pw') });
+        applyUserState(data.user);
+        const shown = document.getElementById('profile-username');
+        if (shown) shown.textContent = data.user.username;
+        closePanel();
+        showToast('check', 'Pseudo changé', `Tu t'appelles maintenant ${data.user.username}.`);
+      });
     } else if (btn.id === 'account-submit-regen') {
       withButton(btn, async () => {
         const data = await post('/api/auth/recovery-code', { password: val('#account-regen-pw') });
@@ -204,6 +224,7 @@
         localStorage.removeItem('blindtest_token');
         authToken = null;
         applyUserState(null);
+        forgetLocalSelfie();
         closePanel();
         if (typeof closeProfileModal === 'function') closeProfileModal();
         showToast('wave', 'Compte supprimé', 'Toutes tes données ont été effacées.');
@@ -227,7 +248,7 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      showToast('check', 'Données téléchargées', 'Le fichier contient ta photo et tes amis : garde-le pour toi.');
+      showToast('check', 'Données téléchargées', 'Garde ce fichier pour toi.');
     } catch (err) {
       showToast('lock', 'Téléchargement impossible', err.message);
     } finally {
@@ -240,9 +261,14 @@
   box.id = 'account-security-box';
   box.className = 'account-security-box';
   box.innerHTML = `
-    <h3 class="account-security-title">Sécurité du compte</h3>
+    <h3 class="account-security-title">Compte et données</h3>
     <p id="account-recovery-warning" class="account-help account-warning" style="display: none;">Tu n'as pas encore de code de secours : sans lui, un mot de passe oublié fait perdre le compte.</p>
+    <label class="account-check">
+      <input type="checkbox" id="account-show-leaderboard">
+      <span>Apparaître dans le classement public. Décoché, seuls tes amis mutuels et les joueurs de ton salon voient tes scores.</span>
+    </label>
     <div class="account-security-actions">
+      <button type="button" class="btn btn-secondary account-btn" data-open-panel="username">Changer de pseudo</button>
       <button type="button" class="btn btn-secondary account-btn" data-open-panel="password">Changer le mot de passe</button>
       <button type="button" class="btn btn-secondary account-btn" data-open-panel="regen">Code de secours</button>
       <button type="button" class="btn btn-secondary account-btn" id="account-download-data">Télécharger mes données</button>
@@ -255,6 +281,21 @@
     if (download) downloadData(download);
   });
 
+  box.querySelector('#account-show-leaderboard').addEventListener('change', async (e) => {
+    const wanted = e.target.checked;
+    e.target.disabled = true;
+    try {
+      const data = await post('/api/auth/leaderboard', { visible: wanted });
+      if (currentUser) currentUser.showInLeaderboard = data.user.showInLeaderboard;
+      showToast('check', 'Choix enregistré', wanted ? 'Tu apparais dans le classement public.' : 'Tu n\'apparais plus dans le classement public.');
+    } catch (err) {
+      e.target.checked = !wanted;
+      showToast('lock', 'Choix non enregistré', err.message);
+    } finally {
+      e.target.disabled = false;
+    }
+  });
+
   const profileModal = document.getElementById('modal-profile');
   const logoutRow = document.getElementById('btn-logout') ? document.getElementById('btn-logout').parentElement : null;
   if (logoutRow && logoutRow.parentElement) logoutRow.parentElement.insertBefore(box, logoutRow);
@@ -262,6 +303,7 @@
   function refreshSecurityBox() {
     const logged = Boolean(typeof currentUser !== 'undefined' && currentUser);
     box.style.display = logged ? 'block' : 'none';
+    box.querySelector('#account-show-leaderboard').checked = logged && currentUser.showInLeaderboard === true;
     const warning = box.querySelector('#account-recovery-warning');
     if (warning) warning.style.display = logged && currentUser.hasRecoveryCode === false ? 'block' : 'none';
     const logoutBtn = document.getElementById('btn-logout');
