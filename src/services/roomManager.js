@@ -497,6 +497,7 @@ class RoomManager {
     if (socket) socket.leave(room.code);
     if (!player) return;
     if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
+    this.noteDeparture(room, player);
     room.players.delete(socketId);
     this.releasePhoto(player.avatar);
     this.touch(room);
@@ -740,6 +741,7 @@ class RoomManager {
         if (!this.rooms.has(room.code)) return;
         const current = room.players.get(player.id);
         if (!current || current.connected) return;
+        this.noteDeparture(room, player);
         room.players.delete(player.id);
         this.socketToRoom.delete(player.id);
         this.releasePhoto(player.avatar);
@@ -897,6 +899,12 @@ class RoomManager {
     };
   }
 
+  // Fiche envoyée au joueur lui-même : la même que pour les autres, avec sa propre photo et son
+  // jeton de reconnexion. Rien sur la justesse de sa réponse en cours.
+  ownPlayer(room, p) {
+    return { ...this.publicPlayer(room, p), avatar: p.avatar, reconnectToken: p.reconnectToken };
+  }
+
   getPlayersList(room) {
     return Array.from(room.players.values()).map(p => this.publicPlayer(room, p)).sort((a, b) => {
       if (room.settings.gameMode === 'survival') {
@@ -1024,6 +1032,7 @@ class RoomManager {
     }
     room.currentRoundIndex = 0;
     room.roundHistory = [];
+    room.departed = new Map();
     room.audioUrls = new Map();
 
     for (const player of room.players.values()) {
@@ -1207,6 +1216,7 @@ class RoomManager {
     if (!player) return null;
 
     if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
+    this.noteDeparture(room, player);
     room.players.delete(playerId);
     this.socketToRoom.delete(playerId);
     this.releasePhoto(player.avatar);
@@ -1300,101 +1310,29 @@ class RoomManager {
     const isSpectator = isSurvival && Boolean(player.isEliminated);
 
     let pointsEarned = 0;
-    if (isCorrect) {
-      if (!isSpectator) {
-        const totalTimeMs = round.duration * 1000;
-        const speedFactor = Math.max(0, 1 - (responseTimeMs / totalTimeMs));
-        const multiplier = getDifficulty(room.settings.difficulty).pointsMultiplier;
-        const basePoints = Math.round((500 + (500 * speedFactor)) * multiplier);
-        const streakBonus = Math.min(200, player.streak * 50);
-        pointsEarned = basePoints + streakBonus;
-
-        player.score += pointsEarned;
-        player.streak += 1;
-        player.correctAnswersCount = (player.correctAnswersCount || 0) + 1;
-        if (room.settings.gameMode === 'teams') {
-          player.teamScoreContributed = (player.teamScoreContributed || 0) + pointsEarned;
-        }
-      }
-    } else {
-      if (!isSpectator) {
-        player.streak = 0;
-        if (isSurvival) {
-          player.lives = Math.max(0, (player.lives || 1) - 1);
-          if (player.lives === 0) {
-            player.isEliminated = true;
-            player.eliminatedAtRound = room.currentRoundIndex + 1;
-          }
-        }
-      }
+    if (isCorrect && !isSpectator) {
+      const totalTimeMs = round.duration * 1000;
+      const speedFactor = Math.max(0, 1 - (responseTimeMs / totalTimeMs));
+      const multiplier = getDifficulty(room.settings.difficulty).pointsMultiplier;
+      const basePoints = Math.round((500 + (500 * speedFactor)) * multiplier);
+      const streakBonus = Math.min(200, player.streak * 50);
+      pointsEarned = basePoints + streakBonus;
     }
 
-    if (!player.gameStats) {
-      player.gameStats = {
-        correctCount: 0,
-        wrongCount: 0,
-        totalAnswerTimeMs: 0,
-        correctTimes: [],
-        bestStreak: 0,
-        lateAnswersCount: 0,
-        fastestAnswerMs: Infinity
-      };
-    }
-
-    // Les éliminés (spectateurs) ne comptent pas dans les stats ni les récompenses.
-    if (!isSpectator) {
-      player.gameStats.totalAnswerTimeMs += responseTimeMs;
-      if (responseTimeMs > (round.duration - 4) * 1000) {
-        player.gameStats.lateAnswersCount += 1;
-      }
-
-      if (isCorrect) {
-        player.gameStats.correctCount += 1;
-        player.gameStats.correctTimes.push(responseTimeMs);
-        if (responseTimeMs < player.gameStats.fastestAnswerMs) {
-          player.gameStats.fastestAnswerMs = responseTimeMs;
-        }
-      } else {
-        player.gameStats.wrongCount += 1;
-      }
-
-      if (player.streak > player.gameStats.bestStreak) {
-        player.gameStats.bestStreak = player.streak;
-      }
-    }
-
+    // Seul le choix est enregistré ici. Score, série, vies et XP ne changent qu'à la révélation
+    // (settleAnswer) : sinon ils trahiraient la bonne réponse pendant que d'autres cherchent encore.
     player.hasAnswered = true;
     player.lastAnswer = {
       isCorrect,
       pointsEarned,
       responseTimeMs,
-      optionId
+      optionId,
+      isSpectator
     };
 
     round.answers.set(socketId, player.lastAnswer);
 
-    let roundProgression = null;
-    if (player.userId && !isSpectator) {
-      roundProgression = accountManager.recordRoundAnswer(player.userId, {
-        isCorrect,
-        responseTimeMs,
-        streak: player.streak,
-        themeId: room.themeId
-      });
-      if (roundProgression && roundProgression.levelInfo) {
-        player.level = roundProgression.levelInfo.level;
-        player.title = roundProgression.levelInfo.title;
-        player.badge = roundProgression.levelInfo.badge;
-      }
-    }
-
-    this.io.to(socketId).emit('answer_received', {
-      hasAnswered: true,
-      progression: roundProgression,
-      lives: player.lives,
-      isEliminated: Boolean(player.isEliminated),
-      isSpectator
-    });
+    this.io.to(socketId).emit('answer_received', { hasAnswered: true, isSpectator });
 
     const activePlayers = this.getActivePlayers(room);
 
@@ -1409,6 +1347,101 @@ class RoomManager {
       teamScores: this.getTeamScores(room)
     });
     if (room.hostless) this.checkAllPlayersAnswered(room);
+  }
+
+  // Applique la réponse d'un joueur à la fin de la manche : points, série, vies, statistiques, XP.
+  settleAnswer(room, player) {
+    const answer = player.lastAnswer;
+    // Les éliminés (spectateurs) ne comptent pas dans les stats ni les récompenses.
+    if (!answer || answer.settled || answer.isSpectator) return null;
+    answer.settled = true;
+    const { isCorrect, pointsEarned, responseTimeMs } = answer;
+
+    if (isCorrect) {
+      player.score += pointsEarned;
+      player.streak += 1;
+      player.correctAnswersCount = (player.correctAnswersCount || 0) + 1;
+      if (room.settings.gameMode === 'teams') {
+        player.teamScoreContributed = (player.teamScoreContributed || 0) + pointsEarned;
+      }
+    } else {
+      player.streak = 0;
+      if (room.settings.gameMode === 'survival') this.loseLife(room, player);
+    }
+
+    if (!player.gameStats) player.gameStats = createGameStats();
+    const stats = player.gameStats;
+    stats.totalAnswerTimeMs += responseTimeMs;
+    if (responseTimeMs > (room.currentRound.duration - 4) * 1000) stats.lateAnswersCount += 1;
+    if (isCorrect) {
+      stats.correctCount += 1;
+      stats.correctTimes.push(responseTimeMs);
+      stats.fastestAnswerMs = Math.min(stats.fastestAnswerMs, responseTimeMs);
+    } else {
+      stats.wrongCount += 1;
+    }
+    stats.bestStreak = Math.max(stats.bestStreak, player.streak);
+
+    if (!player.userId) return null;
+    const progression = accountManager.recordRoundAnswer(player.userId, {
+      isCorrect,
+      responseTimeMs,
+      streak: player.streak,
+      themeId: room.themeId
+    });
+    if (progression && progression.levelInfo) {
+      player.level = progression.levelInfo.level;
+      player.title = progression.levelInfo.title;
+      player.badge = progression.levelInfo.badge;
+    }
+    return progression;
+  }
+
+  loseLife(room, player) {
+    player.lives = Math.max(0, (player.lives || 1) - 1);
+    if (player.lives === 0) {
+      player.isEliminated = true;
+      player.eliminatedAtRound = room.currentRoundIndex + 1;
+    }
+  }
+
+  // ===== Joueurs ayant vraiment participé (pour les victoires du classement global) =====
+  // Il faut avoir répondu à au moins un tiers des manches jouées (une seule réponse suffit à un
+  // joueur éliminé en survie) : un figurant qui répond une fois ne fabrique pas une victoire.
+  // Un joueur parti en cours de route compte encore : son départ n'annule pas la victoire.
+  noteDeparture(room, player) {
+    if (!room.departed || room.status === 'lobby' || room.status === 'game_over') return;
+    const identity = this.identityOf(player);
+    const answered = this.answeredCount(player) + ((room.departed.get(identity) || {}).answered || 0);
+    room.departed.set(identity, { answered, isEliminated: Boolean(player.isEliminated) });
+  }
+
+  identityOf(player) {
+    const origin = this.playerOrigins.get(player) || {};
+    return player.userId || origin.deviceId || player.reconnectToken;
+  }
+
+  answeredCount(player) {
+    return player.gameStats ? player.gameStats.correctCount + player.gameStats.wrongCount : 0;
+  }
+
+  getParticipants(room) {
+    const roundsPlayed = (room.roundHistory && room.roundHistory.length) || room.gameTotalRounds || 1;
+    const needed = Math.max(1, Math.ceil(roundsPlayed / 3));
+    const totals = new Map(room.departed || []);
+    for (const player of room.players.values()) {
+      const identity = this.identityOf(player);
+      const before = totals.get(identity);
+      totals.set(identity, {
+        answered: this.answeredCount(player) + (before ? before.answered : 0),
+        isEliminated: Boolean(player.isEliminated)
+      });
+    }
+    const participants = new Set();
+    for (const [identity, { answered, isEliminated }] of totals) {
+      if (answered >= (isEliminated ? 1 : needed)) participants.add(identity);
+    }
+    return participants;
   }
 
   skipRound(roomCode, socketId) {
@@ -1494,15 +1527,12 @@ class RoomManager {
     const round = room.currentRound;
     const correctTrack = round.track;
 
-    if (room.settings.gameMode === 'survival') {
-      for (const player of room.players.values()) {
-        if (!player.isEliminated && !player.hasAnswered && !player.pendingNextRound) {
-          player.lives = Math.max(0, (player.lives || 1) - 1);
-          if (player.lives === 0) {
-            player.isEliminated = true;
-            player.eliminatedAtRound = room.currentRoundIndex + 1;
-          }
-        }
+    const progressions = new Map();
+    for (const [socketId, player] of room.players) {
+      const progression = this.settleAnswer(room, player);
+      if (progression) progressions.set(socketId, progression);
+      if (room.settings.gameMode === 'survival' && !player.isEliminated && !player.hasAnswered && !player.pendingNextRound) {
+        this.loseLife(room, player);
       }
     }
 
@@ -1592,6 +1622,8 @@ class RoomManager {
           isGaming: Boolean(correctTrack.isGaming || round.isGaming)
         }
       });
+      const progression = progressions.get(socketId);
+      if (progression) this.io.to(socketId).emit('round_progression_update', progression);
     }
 
     this.scheduleRoomTimer(room, room.settings.revealDuration * 1000, () => {
@@ -1682,10 +1714,7 @@ class RoomManager {
       recap: room.roundHistory || []
     });
 
-    // Joueurs ayant vraiment joué (au moins une réponse) : un invité qui ne répond jamais
-    // ne transforme pas une partie solo en victoire comptée au classement global.
-    const activeCount = Array.from(room.players.values())
-      .filter(p => p.gameStats && (p.gameStats.correctCount + p.gameStats.wrongCount) > 0).length;
+    const participants = this.getParticipants(room);
 
     for (const [socketId, player] of room.players) {
       const rank = finalLeaderboard.findIndex(p => p.id === socketId) + 1;
@@ -1695,7 +1724,8 @@ class RoomManager {
         gameProgression = accountManager.recordGameEnd(player.userId, {
           score: player.score,
           rank,
-          totalPlayers: activeCount,
+          // Sans avoir vraiment joué soi-même, pas de victoire ni de podium.
+          totalPlayers: participants.has(this.identityOf(player)) ? participants.size : 1,
           roundsTotal: room.gameTotalRounds,
           correctCount: player.correctAnswersCount || 0,
           themeId: room.themeId

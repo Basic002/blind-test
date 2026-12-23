@@ -138,7 +138,7 @@ async function run() {
   const selfie = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
   phone.emit('join_room', { roomCode: room.roomCode, nickname: 'Supprime', avatar: selfie, token });
   const joined = await once(phone, 'join_success');
-  assert(joined.player.userId === loggedIn.user.id, 'Le joueur est rattaché à son compte avant la suppression');
+  assert(joined.player.isRegistered && !('userId' in joined.player), 'Le joueur est rattaché à son compte avant la suppression');
   const boardBefore = await request('GET', '/api/leaderboard?sort=xp');
   assert(boardBefore.data.players.some(p => p.username === name), 'Le compte figure au classement (mis en cache) avant la suppression');
   const lobbyAfterDelete = once(phone, 'lobby_update');

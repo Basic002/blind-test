@@ -630,7 +630,7 @@ io.on('connection', (socket) => {
 
       socket.emit('join_success', {
         roomCode: room.code,
-        player,
+        player: roomManager.ownPlayer(room, player),
         settings: room.settings,
         teamScores: roomManager.getTeamScores(room),
         status: room.status,
@@ -669,7 +669,7 @@ io.on('connection', (socket) => {
 
       socket.emit('join_success', {
         roomCode: room.code,
-        player,
+        player: roomManager.ownPlayer(room, player),
         settings: room.settings,
         teamScores: roomManager.getTeamScores(room),
         status: room.status,
@@ -694,7 +694,7 @@ io.on('connection', (socket) => {
 
       socket.emit('rejoin_success', {
         roomCode: room.code,
-        player,
+        player: roomManager.ownPlayer(room, player),
         settings: room.settings,
         teamScores: roomManager.getTeamScores(room),
         status: room.status,

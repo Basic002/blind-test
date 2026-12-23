@@ -78,8 +78,49 @@ async function run() {
   const winsBefore = accountManager.getUserById(farmer.user.id).stats.gamesWon || 0;
   playGame(0);
   assert((accountManager.getUserById(farmer.user.id).stats.gamesWon || 0) === winsBefore, 'Gagner contre un invité qui ne répond jamais ne compte pas');
+  assert(!(accountManager.getUserById(farmer.user.id).achievements || {}).first_victory, 'Le succès « Numéro 1 » n\'est pas donné sans adversaire');
   playGame(1);
   assert(accountManager.getUserById(farmer.user.id).stats.gamesWon === winsBefore + 1, 'Gagner contre un joueur qui a répondu compte');
+  assert(accountManager.getUserById(farmer.user.id).achievements.first_victory, 'Une vraie victoire donne le succès');
+
+  // Partie de 9 manches jouée pour de vrai (sans minuteurs), réponses choisies par le test.
+  const wins = () => accountManager.getUserById(farmer.user.id).stats.gamesWon || 0;
+  const play = ({ rounds, me, guest, guestLeavesAfter = null }) => {
+    const r = manager.createRoom(`ecran-${Math.random()}`);
+    const ids = { me: `moi-${Math.random()}`, guest: `invite-${Math.random()}` };
+    manager.joinRoom(r.code, ids.me, 'Fermier', 'fox', farmer.user.id);
+    manager.joinRoom(r.code, ids.guest, 'Adversaire', 'fox');
+    r.gameTracks = Array.from({ length: rounds }, (_, i) => ({ id: String(1000 + i), title: `T${i}`, artist: `A${i}` }));
+    r.tracksPool = Array.from({ length: 20 }, (_, i) => ({ id: String(1000 + i), title: `T${i}`, artist: `A${i}` }));
+    r.gameTotalRounds = rounds;
+    r.roundHistory = [];
+    r.departed = new Map();
+    r.themeId = 'rock';
+    for (let i = 0; i < rounds; i++) {
+      r.currentRoundIndex = i;
+      manager.startRound(r);
+      const right = r.currentRound.correctId;
+      const wrong = r.currentRound.options.find(o => o.id !== right).id;
+      if (me(i)) manager.submitAnswer(r.code, ids.me, right);
+      if (r.players.has(ids.guest) && guest(i)) manager.submitAnswer(r.code, ids.guest, wrong);
+      // Pendant la manche, rien ne trahit la bonne réponse.
+      const during = r.players.get(ids.me);
+      assert(during.score === (r.scoreBefore || 0), 'Le score ne bouge pas avant la révélation');
+      manager.endRound(r);
+      r.scoreBefore = r.players.get(ids.me).score;
+      if (guestLeavesAfter === i) manager.leaveCurrentRoom(ids.guest);
+    }
+    manager.endGame(r);
+    manager.destroyRoom(r);
+  };
+  let before = wins();
+  play({ rounds: 9, me: () => true, guest: i => i === 0 });
+  assert(wins() === before, 'Un figurant qui répond une seule fois sur 9 ne suffit pas');
+  play({ rounds: 9, me: () => false, guest: () => true });
+  assert(wins() === before, 'Sans répondre soi-même, pas de victoire');
+  play({ rounds: 9, me: () => true, guest: () => true, guestLeavesAfter: 5 });
+  assert(wins() === before + 1, 'Le départ du perdant n\'annule pas la victoire');
+  console.log('✅ Victoires : vraie participation exigée, départ du perdant sans effet');
   clearInterval(manager.idleSweep);
   console.log('✅ Pas de victoire gratuite face à un invité inactif');
 

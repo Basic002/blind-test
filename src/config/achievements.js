@@ -51,7 +51,8 @@ const ACHIEVEMENTS = [
     category: 'Victoire',
     xpReward: 400,
     check: (user, context) => {
-      return (user.stats.gamesWon || 0) >= 1 || (context && context.rank === 1);
+      // Statistique du compte seulement : elle ne compte que les parties face à d'autres joueurs.
+      return (user.stats.gamesWon || 0) >= 1;
     }
   },
   {
@@ -62,7 +63,7 @@ const ACHIEVEMENTS = [
     category: 'Victoire',
     xpReward: 200,
     check: (user, context) => {
-      return (user.stats.podiums || 0) >= 1 || (context && context.rank && context.rank <= 3);
+      return (user.stats.podiums || 0) >= 1;
     }
   },
   {

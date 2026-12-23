@@ -1826,16 +1826,6 @@ function handleRoundStartPlayer(data) {
 
 socket.on('round_start_player', handleRoundStartPlayer);
 
-socket.on('answer_received', (data) => {
-  if (data.lives !== undefined) currentLives = data.lives;
-  if (data.isEliminated !== undefined) isPlayerEliminated = Boolean(data.isEliminated);
-  updateHeaderModeBadge();
-  const survHearts = document.getElementById('player-status-survival-hearts');
-  if (survHearts && currentGameMode === 'survival') {
-    survHearts.innerHTML = renderHeartIcons(currentLives, currentSurvivalLives);
-  }
-});
-
 // ===== Pause décidée par l'hôte =====
 let playerGamePaused = false;
 let playerPauseOverlay = null;
