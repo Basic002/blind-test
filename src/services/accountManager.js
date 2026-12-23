@@ -33,6 +33,10 @@ const DUMMY_SALT = crypto.randomBytes(16).toString('hex');
 const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_SESSIONS_PER_USER = 5;
 const MAX_FRIENDS = 50;
+// Nombre total de comptes : tout est gardé en mémoire et réécrit à chaque sauvegarde.
+const MAX_ACCOUNTS = 20000;
+const SAVE_RETRY_DELAY_MS = 5000;
+const HOUSEKEEPING_MS = 10 * 60 * 1000;
 
 // Seule l'empreinte des jetons est stockée : une fuite de accounts.json ne permet pas de se connecter.
 // Code de secours : 16 caractères sans ambiguïté (pas de 0/O ni 1/I), soit 80 bits d'aléa.
@@ -90,7 +94,44 @@ class AccountManager {
     this.saveTimer = null;
     this.writing = false;
     this.dirty = false;
+    this.writeCount = 0;
+    this.flushCount = 0;
+    this.accountLocks = new Map();
     this.initStorage();
+    this.housekeeping = setInterval(() => this.runHousekeeping(), HOUSEKEEPING_MS);
+    if (this.housekeeping.unref) this.housekeeping.unref();
+  }
+
+  // Entretien régulier : rien n'est gardé plus longtemps que ce qu'annonce la page de
+  // confidentialité, même si le serveur ne redémarre jamais.
+  runHousekeeping(now = Date.now()) {
+    for (const [key, times] of this.loginFailures) {
+      const recent = times.filter(t => now - t < LOGIN_FAIL_WINDOW_MS);
+      if (recent.length === 0) this.loginFailures.delete(key);
+      else if (recent.length !== times.length) this.loginFailures.set(key, recent);
+    }
+    let changed = false;
+    for (const user of this.accounts.values()) {
+      if (!Array.isArray(user.sessions) || !user.sessions.some(sess => sess.expiresAt <= now)) continue;
+      for (const sess of user.sessions) if (sess.expiresAt <= now) this.sessions.delete(sess.hash);
+      user.sessions = user.sessions.filter(sess => sess.expiresAt > now);
+      changed = true;
+    }
+    if (changed) this.saveStorage();
+    this.purgeOldBackups(now);
+  }
+
+  // Opérations sensibles d'un même compte exécutées l'une après l'autre : deux demandes
+  // simultanées (changement de mot de passe, code de secours, suppression) ne se mélangent plus.
+  withAccountLock(userId, task) {
+    const previous = this.accountLocks.get(userId) || Promise.resolve();
+    const run = previous.then(task);
+    const settled = run.catch(() => {});
+    this.accountLocks.set(userId, settled);
+    settled.then(() => {
+      if (this.accountLocks.get(userId) === settled) this.accountLocks.delete(userId);
+    });
+    return run;
   }
 
   initStorage() {
@@ -112,6 +153,7 @@ class AccountManager {
           data = [];
         }
         this.purgeOldBackups();
+        this.removeLeftoverTmpFiles();
         if (Array.isArray(data)) {
           for (const acc of data) {
             this.accounts.set(acc.id, acc);
@@ -147,13 +189,13 @@ class AccountManager {
 
   // Sauvegarde différée : plusieurs modifications rapprochées (une par réponse de joueur)
   // donnent une seule écriture, faite en tâche de fond sans bloquer le serveur.
-  saveStorage() {
+  saveStorage(delayMs = SAVE_DELAY_MS) {
     this.dirty = true;
     if (this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
       this.writeStorageAsync();
-    }, SAVE_DELAY_MS);
+    }, delayMs);
     if (this.saveTimer.unref) this.saveTimer.unref();
   }
 
@@ -164,51 +206,81 @@ class AccountManager {
     }
     this.writing = true;
     this.dirty = false;
-    const tmpFile = `${ACCOUNTS_FILE}.tmp`;
+    const flushCount = this.flushCount;
+    const tmpFile = this.nextTmpFile();
     try {
       await fs.promises.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
       // Écriture dans un fichier temporaire puis renommage : un arrêt brutal
       // ne peut jamais laisser un accounts.json à moitié écrit.
       await fs.promises.writeFile(tmpFile, this.serializeAccounts(), { encoding: 'utf8', mode: 0o600 });
-      await fs.promises.rename(tmpFile, ACCOUNTS_FILE);
+      if (this.flushCount !== flushCount) {
+        // Une écriture immédiate plus récente (suppression de compte) a eu lieu entre-temps :
+        // cette copie est périmée, elle ferait réapparaître le compte supprimé.
+        await fs.promises.unlink(tmpFile).catch(() => {});
+      } else {
+        // Synchrone exprès : aucune écriture immédiate ne peut s'intercaler.
+        fs.renameSync(tmpFile, ACCOUNTS_FILE);
+      }
     } catch (err) {
-      this.dirty = true;
       console.error('Erreur sauvegarde comptes:', err);
+      await fs.promises.unlink(tmpFile).catch(() => {});
+      // Nouvel essai un peu plus tard (disque plein, fichier verrouillé par l'antivirus...).
+      this.saveStorage(SAVE_RETRY_DELAY_MS);
     } finally {
       this.writing = false;
     }
   }
 
-  // Écriture immédiate et synchrone, utilisée à l'arrêt du serveur.
+  // Nom unique à chaque écriture : deux écritures ne partagent jamais le même fichier temporaire.
+  nextTmpFile() {
+    this.writeCount += 1;
+    return `${ACCOUNTS_FILE}.${process.pid}-${this.writeCount}.tmp`;
+  }
+
+  // Fichiers temporaires laissés par un arrêt brutal : ils contiennent une copie des comptes.
+  removeLeftoverTmpFiles() {
+    try {
+      const prefix = `${path.basename(ACCOUNTS_FILE)}.`;
+      for (const name of fs.readdirSync(DATA_DIR)) {
+        if (name.startsWith(prefix) && name.endsWith('.tmp')) fs.unlinkSync(path.join(DATA_DIR, name));
+      }
+    } catch (err) {}
+  }
+
   // Copies d'un fichier de comptes illisible : gardées 30 jours pour une éventuelle
   // réparation, puis effacées (elles peuvent contenir des comptes supprimés depuis).
-  purgeOldBackups() {
+  purgeOldBackups(now = Date.now()) {
     try {
       const prefix = `${path.basename(ACCOUNTS_FILE)}.corrompu-`;
       for (const name of fs.readdirSync(DATA_DIR)) {
         if (!name.startsWith(prefix)) continue;
         const stamp = Number(name.slice(prefix.length));
-        if (Number.isFinite(stamp) && Date.now() - stamp > 30 * 24 * 60 * 60 * 1000) {
+        if (Number.isFinite(stamp) && now - stamp > 30 * 24 * 60 * 60 * 1000) {
           fs.unlinkSync(path.join(DATA_DIR, name));
         }
       }
     } catch (err) {}
   }
 
+  // Écriture immédiate et synchrone, utilisée à l'arrêt du serveur et à la suppression d'un compte.
   flushStorageSync() {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    if (!this.dirty) return;
-    const tmpFile = `${ACCOUNTS_FILE}.tmp`;
+    // Une écriture en cours n'est pas encore sur le disque : on réécrit tout par sécurité.
+    if (!this.dirty && !this.writing) return;
+    const tmpFile = this.nextTmpFile();
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
       fs.writeFileSync(tmpFile, this.serializeAccounts(), { encoding: 'utf8', mode: 0o600 });
       fs.renameSync(tmpFile, ACCOUNTS_FILE);
       this.dirty = false;
+      this.flushCount += 1;
     } catch (err) {
       console.error('Erreur sauvegarde comptes:', err);
+      try { fs.unlinkSync(tmpFile); } catch (e) {}
+      this.saveStorage(SAVE_RETRY_DELAY_MS);
     }
   }
 
@@ -218,17 +290,28 @@ class AccountManager {
   }
 
   // Les comptes créés avant scrypt (sans passwordAlgo) sont vérifiés en PBKDF2 puis migrés.
+  // Le sel et l'empreinte sont toujours remplacés ensemble : jamais l'un sans l'autre.
   async verifyPassword(user, password) {
-    if (user.passwordAlgo === 'scrypt') {
-      return safeEqualHex(user.passwordHash, await scryptAsync(password, user.salt));
-    }
-    const ok = safeEqualHex(user.passwordHash, await pbkdf2Async(password, user.salt));
-    if (ok) {
-      user.salt = crypto.randomBytes(16).toString('hex');
-      user.passwordHash = await this.hashPassword(password, user.salt);
-      user.passwordAlgo = 'scrypt';
+    const { salt, passwordHash, passwordAlgo } = user;
+    const isScrypt = passwordAlgo === 'scrypt';
+    const key = isScrypt ? await scryptAsync(password, salt) : await pbkdf2Async(password, salt);
+    if (this.accounts.get(user.id) !== user) return false;
+    // Mot de passe changé (ou empreinte migrée) pendant le calcul : on vérifie avec le nouveau.
+    if (user.passwordHash !== passwordHash) return this.verifyPassword(user, password);
+    const ok = safeEqualHex(passwordHash, key);
+    if (ok && !isScrypt) {
+      const credentials = await this.makeCredentials(password);
+      if (this.accounts.get(user.id) !== user) return false;
+      if (user.passwordHash !== passwordHash) return this.verifyPassword(user, password);
+      Object.assign(user, credentials);
+      this.saveStorage();
     }
     return ok;
+  }
+
+  async makeCredentials(password) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    return { salt, passwordHash: await this.hashPassword(password, salt), passwordAlgo: 'scrypt' };
   }
 
   generateToken() {
@@ -291,6 +374,9 @@ class AccountManager {
     if (this.usernameIndex.has(lower)) {
       throw new Error('Ce pseudonyme est déjà utilisé.');
     }
+    if (this.accounts.size >= MAX_ACCOUNTS) {
+      throw new Error('Les inscriptions sont fermées pour le moment. Tu peux jouer comme invité.');
+    }
 
     const id = 'usr_' + crypto.randomBytes(8).toString('hex');
     const salt = crypto.randomBytes(16).toString('hex');
@@ -342,10 +428,11 @@ class AccountManager {
     };
   }
 
-  // Compteurs d'échecs, chacun sous sa propre clé :
-  //  - « login:<pseudo>|<ip> » : 10 échecs depuis une même adresse bloquent cette adresse
+  // Compteurs d'échecs, chacun sous sa propre clé (préfixes distincts : un pseudo ne peut pas
+  // se faire passer pour la clé d'un autre) :
+  //  - « pair:<pseudo>|<ip> » : 10 échecs depuis une même adresse bloquent cette adresse
   //    pour ce compte, sans empêcher le vrai joueur de se connecter depuis la sienne ;
-  //  - « login:<pseudo> » : plafond global plus large, contre une attaque répartie sur
+  //  - « global:<pseudo> » : plafond global plus large, contre une attaque répartie sur
   //    beaucoup d'adresses ;
   //  - « action:<id> » : mot de passe redemandé à un joueur déjà connecté (seul le titulaire
   //    de la session peut le faire augmenter).
@@ -368,9 +455,16 @@ class AccountManager {
     while (this.loginFailures.size > 10000) this.loginFailures.delete(this.loginFailures.keys().next().value);
   }
 
+  forgetFailure(key, count = 1) {
+    const fails = (this.loginFailures.get(key) || []).slice(0, -count);
+    if (fails.length > 0) this.loginFailures.set(key, fails);
+    else this.loginFailures.delete(key);
+  }
+
   clearLoginFailures(name) {
+    this.loginFailures.delete(`global:${name}`);
     for (const key of [...this.loginFailures.keys()]) {
-      if (key === `login:${name}` || key.startsWith(`login:${name}|`)) this.loginFailures.delete(key);
+      if (key.startsWith(`pair:${name}|`)) this.loginFailures.delete(key);
     }
   }
 
@@ -383,30 +477,37 @@ class AccountManager {
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
 
+    // Un pseudo impossible (« bob|1.2.3.4 »...) n'existe pas et n'entre jamais dans les compteurs.
+    // Même coût et même message qu'un pseudo inconnu.
+    if (!USERNAME_REGEX.test(username.trim())) {
+      await this.hashPassword(password, DUMMY_SALT);
+      throw new Error('Identifiant ou mot de passe incorrect.');
+    }
     const cleanUsername = username.trim().toLowerCase();
-    if (cleanUsername.length > 16) throw new Error('Identifiant ou mot de passe incorrect.');
     // Limite par compte et par adresse, plus un plafond global par compte (voir isLocked).
     // Appliquée aussi aux pseudos inconnus, pour ne pas révéler lesquels existent.
-    const pairKey = `login:${cleanUsername}|${String(ip).slice(0, 64)}`;
-    const globalKey = `login:${cleanUsername}`;
+    const pairKey = `pair:${cleanUsername}|${String(ip).slice(0, 64)}`;
+    const globalKey = `global:${cleanUsername}`;
     if (this.isLocked(pairKey) || this.isLocked(globalKey, LOGIN_FAIL_GLOBAL_MAX)) {
       throw new Error('Trop de tentatives sur ce compte. Réessaie dans 15 minutes.');
     }
-    const fail = () => { this.recordFailure(pairKey); this.recordFailure(globalKey); };
+    // Comptée comme un échec dès maintenant, puis effacée en cas de réussite : des essais lancés
+    // en parallèle ne passent plus tous avant le premier échec enregistré.
+    this.recordFailure(pairKey);
+    this.recordFailure(globalKey);
     const id = this.usernameIndex.get(cleanUsername);
     const user = id ? this.accounts.get(id) : null;
     if (!user) {
       // Même coût qu'un vrai essai : le temps de réponse ne révèle pas si le pseudo existe.
       await this.hashPassword(password, DUMMY_SALT);
-      fail();
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
 
     if (!(await this.verifyPassword(user, password))) {
-      fail();
       throw new Error('Identifiant ou mot de passe incorrect.');
     }
     this.loginFailures.delete(pairKey);
+    this.forgetFailure(globalKey);
 
     const token = this.issueToken(user);
     user.lastLoginAt = Date.now();
@@ -478,40 +579,42 @@ class AccountManager {
     this.loginFailures.delete(key);
   }
 
-  // Nouveau mot de passe : toutes les sessions existantes sont révoquées (un éventuel
-  // voleur de session est déconnecté) et une nouvelle session est ouverte.
-  async applyNewPassword(user, newPassword) {
-    validateNewPassword(newPassword, user.username);
-    user.salt = crypto.randomBytes(16).toString('hex');
-    user.passwordHash = await this.hashPassword(newPassword, user.salt);
-    user.passwordAlgo = 'scrypt';
+  // Nouveau mot de passe, en une seule étape sans attente (jamais de compte à moitié modifié,
+  // ni en mémoire ni sur le disque) : toutes les sessions existantes sont révoquées (un éventuel
+  // voleur de session est déconnecté), le code de secours est remplacé (quelqu'un qui aurait
+  // appris l'ancien ne peut plus reprendre le compte) et une nouvelle session est ouverte.
+  commitNewPassword(user, credentials) {
+    Object.assign(user, credentials);
     for (const sess of user.sessions || []) this.sessions.delete(sess.hash);
     user.sessions = [];
     user.passwordChangedAt = Date.now();
-    return this.issueToken(user);
-  }
-
-  async changePassword(userId, currentPassword, newPassword) {
-    const user = this.accounts.get(userId);
-    if (!user) throw new Error('Compte introuvable.');
-    await this.checkPasswordForAction(user, currentPassword);
-    if (currentPassword === newPassword) throw new Error('Le nouveau mot de passe doit être différent de l\'ancien.');
-    const token = await this.applyNewPassword(user, newPassword);
-    // L'ancien code de secours est remplacé : quelqu'un qui avait appris l'ancien mot de passe
-    // et s'était créé un code ne peut plus reprendre le compte.
+    const token = this.issueToken(user);
     const recoveryCode = this.setRecoveryCode(user);
     this.clearLoginFailures(user.username.toLowerCase());
     this.saveStorage();
     return { user: this.sanitizeUser(user), token, recoveryCode };
   }
 
+  async changePassword(userId, currentPassword, newPassword) {
+    return this.withAccountLock(userId, async () => {
+      const user = this.accounts.get(userId);
+      if (!user) throw new Error('Compte introuvable.');
+      await this.checkPasswordForAction(user, currentPassword);
+      if (currentPassword === newPassword) throw new Error('Le nouveau mot de passe doit être différent de l\'ancien.');
+      validateNewPassword(newPassword, user.username);
+      return this.commitNewPassword(user, await this.makeCredentials(newPassword));
+    });
+  }
+
   async regenerateRecoveryCode(userId, password) {
-    const user = this.accounts.get(userId);
-    if (!user) throw new Error('Compte introuvable.');
-    await this.checkPasswordForAction(user, password);
-    const recoveryCode = this.setRecoveryCode(user);
-    this.saveStorage();
-    return { recoveryCode };
+    return this.withAccountLock(userId, async () => {
+      const user = this.accounts.get(userId);
+      if (!user) throw new Error('Compte introuvable.');
+      await this.checkPasswordForAction(user, password);
+      const recoveryCode = this.setRecoveryCode(user);
+      this.saveStorage();
+      return { recoveryCode };
+    });
   }
 
   hasRecoveryCode(userId) {
@@ -522,40 +625,45 @@ class AccountManager {
   // Mot de passe oublié : pseudo + code de secours. Même message d'erreur que le pseudo
   // existe ou non. Pas de verrou par compte (voir isLocked) : la limite par adresse suffit.
   async resetPassword(username, recoveryCode, newPassword) {
-    if (typeof username !== 'string' || username.length > 32) throw new Error('Pseudo ou code de secours incorrect.');
-    const name = username.trim().toLowerCase();
-    const id = this.usernameIndex.get(name);
-    const user = id ? this.accounts.get(id) : null;
-    const given = Buffer.from(hashToken(normalizeRecoveryCode(recoveryCode)), 'hex');
+    const refuse = () => { throw new Error('Pseudo ou code de secours incorrect.'); };
+    if (typeof username !== 'string' || username.length > 32) refuse();
+    const id = this.usernameIndex.get(username.trim().toLowerCase());
+    if (!this.checkRecoveryCode(id, recoveryCode)) refuse();
+    return this.withAccountLock(id, async () => {
+      // Revérifié une fois seul sur le compte : si une autre demande vient d'utiliser le code
+      // (ou de supprimer le compte), celle-ci est refusée. Le code n'est remplacé qu'au moment
+      // où le nouveau mot de passe est prêt : une erreur ou un arrêt entre-temps ne le perd pas.
+      if (!this.checkRecoveryCode(id, recoveryCode)) refuse();
+      const user = this.accounts.get(id);
+      validateNewPassword(newPassword, user.username);
+      const credentials = await this.makeCredentials(newPassword);
+      user.lastLoginAt = Date.now();
+      return this.commitNewPassword(user, credentials);
+    });
+  }
+
+  checkRecoveryCode(userId, recoveryCode) {
+    const user = userId ? this.accounts.get(userId) : null;
+    const code = normalizeRecoveryCode(recoveryCode);
+    const given = Buffer.from(hashToken(code), 'hex');
     const expected = Buffer.from(user && user.recoveryHash ? user.recoveryHash : hashToken(DUMMY_SALT), 'hex');
-    const codeOk = normalizeRecoveryCode(recoveryCode).length === 16 && crypto.timingSafeEqual(given, expected);
-    if (!user || !user.recoveryHash || !codeOk) {
-      throw new Error('Pseudo ou code de secours incorrect.');
-    }
-    // Code consommé avant le calcul du mot de passe : deux demandes simultanées avec le
-    // même code ne peuvent pas aboutir toutes les deux.
-    user.recoveryHash = null;
-    let token;
-    try {
-      token = await this.applyNewPassword(user, newPassword);
-    } catch (err) {
-      user.recoveryHash = expected.toString('hex');
-      throw err;
-    }
-    // Code à usage unique : un nouveau code est remis.
-    const newRecoveryCode = this.setRecoveryCode(user);
-    this.clearLoginFailures(name);
-    user.lastLoginAt = Date.now();
-    this.saveStorage();
-    return { user: this.sanitizeUser(user), token, recoveryCode: newRecoveryCode };
+    const same = crypto.timingSafeEqual(given, expected);
+    return Boolean(user && user.recoveryHash && code.length === 16 && same);
   }
 
   // Suppression définitive (droit à l'effacement, RGPD) : compte, sessions, photo,
   // statistiques, et présence dans les listes d'amis des autres joueurs.
   async deleteAccount(userId, password) {
-    const user = this.accounts.get(userId);
-    if (!user) throw new Error('Compte introuvable.');
-    await this.checkPasswordForAction(user, password);
+    return this.withAccountLock(userId, async () => {
+      const user = this.accounts.get(userId);
+      if (!user) throw new Error('Compte introuvable.');
+      await this.checkPasswordForAction(user, password);
+      return this.removeAccount(user);
+    });
+  }
+
+  removeAccount(user) {
+    const userId = user.id;
     for (const sess of user.sessions || []) this.sessions.delete(sess.hash);
     this.accounts.delete(userId);
     this.usernameIndex.delete(user.username.toLowerCase());
