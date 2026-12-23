@@ -3,6 +3,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
 const os = require('os');
+const { Readable, pipeline } = require('stream');
 const QRCode = require('qrcode');
 
 const { THEMES } = require('./config/themes');
@@ -10,7 +11,7 @@ const { ACHIEVEMENTS } = require('./config/achievements');
 const { LEVELS } = require('./config/levels');
 const RoomManager = require('./services/roomManager');
 const accountManager = require('./services/accountManager');
-const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter } = require('./middleware/rateLimiter');
+const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter, audioLimiter } = require('./middleware/rateLimiter');
 const { getPhoto } = require('./utils/avatarStore');
 const { getFreshTrackPreview, searchPlaylists } = require('./services/deezerService');
 const { getClientIp, rateLimitKey, TRUST_PROXY } = require('./utils/clientIp');
@@ -259,10 +260,6 @@ app.delete('/api/friends/:friendId', (req, res) => {
   }
 });
 
-const { Readable } = require('stream');
-
-// Extrait d'un morceau d'une partie en cours, désigné par un jeton opaque : ce n'est plus
-// un relais ouvert vers Deezer, et le lien ne révèle pas quel morceau est joué.
 // Photo d'un joueur, par son empreinte (voir utils/avatarStore). Contenu immuable : le
 // navigateur la garde en cache et ne la télécharge qu'une fois.
 app.get('/api/avatar/:hash', (req, res) => {
@@ -273,7 +270,20 @@ app.get('/api/avatar/:hash', (req, res) => {
   res.send(photo.body);
 });
 
-app.get('/api/audio/:token', async (req, res) => {
+// Extrait d'un morceau d'une partie en cours, désigné par un jeton opaque : ce n'est plus
+// un relais ouvert vers Deezer, et le lien ne révèle pas quel morceau est joué.
+const AUDIO_HEADERS_TIMEOUT_MS = 10 * 1000;
+const AUDIO_TOTAL_TIMEOUT_MS = 3 * 60 * 1000;
+
+app.get('/api/audio/:token', audioLimiter.middleware('audio'), async (req, res) => {
+  // Le téléchargement est abandonné si l'appareil s'en va, si Deezer ne répond pas ou si
+  // l'envoi s'éternise : aucune connexion ne reste ouverte pour rien.
+  const controller = new AbortController();
+  let timer = setTimeout(() => controller.abort(), AUDIO_HEADERS_TIMEOUT_MS);
+  res.on('close', () => {
+    clearTimeout(timer);
+    controller.abort();
+  });
   try {
     const trackId = roomManager.resolveAudioToken(req.params.token);
     if (!trackId) {
@@ -285,12 +295,15 @@ app.get('/api/audio/:token', async (req, res) => {
     }
 
     const headers = {};
-    if (req.headers.range) {
+    if (typeof req.headers.range === 'string' && /^bytes=\d{0,12}-\d{0,12}$/.test(req.headers.range)) {
       headers.Range = req.headers.range;
     }
 
-    const upstream = await fetch(previewUrl, { headers });
+    const upstream = await fetch(previewUrl, { headers, signal: controller.signal });
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), AUDIO_TOTAL_TIMEOUT_MS);
     if (!upstream.ok && upstream.status !== 206) {
+      if (upstream.body) upstream.body.cancel().catch(() => {});
       return res.redirect(302, previewUrl);
     }
 
@@ -306,12 +319,15 @@ app.get('/api/audio/:token', async (req, res) => {
     res.setHeader('Cache-Control', 'private, max-age=300');
 
     if (upstream.body) {
-      Readable.fromWeb(upstream.body).pipe(res);
+      // pipeline (et non pipe) : une coupure côté Deezer en plein transfert ferme simplement
+      // la réponse. Avec pipe, l'erreur n'était pas rattrapée et arrêtait tout le serveur.
+      pipeline(Readable.fromWeb(upstream.body), res, () => {});
     } else {
       res.end();
     }
   } catch (err) {
-    res.status(500).send('Erreur lors de la récupération de l\'extrait audio');
+    if (res.headersSent || res.destroyed) return res.destroy();
+    res.status(502).send('Erreur lors de la récupération de l\'extrait audio');
   }
 });
 

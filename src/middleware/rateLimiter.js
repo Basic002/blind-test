@@ -88,6 +88,13 @@ const searchLimiter = new SimpleRateLimiter(
   'Trop de recherches, patiente quelques secondes.'
 );
 
+// Écoute des extraits : large (40 joueurs sur la même box en mode sans écran), mais bornée.
+const audioLimiter = new SimpleRateLimiter(
+  60 * 1000,
+  600,
+  'Trop d\'extraits demandés. Patiente une minute.'
+);
+
 // Actions sensibles sur un compte (changer ou réinitialiser le mot de passe, code de secours,
 // suppression) : elles testent un secret, en plus du verrouillage par compte.
 const accountActionLimiter = new SimpleRateLimiter(
@@ -120,6 +127,7 @@ const joinFailLimiter = new SimpleRateLimiter(
 module.exports = {
   SimpleRateLimiter,
   roomLimiter,
+  audioLimiter,
   accountActionLimiter,
   joinFailLimiter,
   joinLimiter,

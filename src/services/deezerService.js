@@ -27,6 +27,49 @@ function setBounded(cache, key, value) {
   while (cache.size > max) cache.delete(cache.keys().next().value);
 }
 
+// Toutes les requêtes vers l'API Deezer passent par ici : délai maximal (une réponse qui
+// n'arrive jamais ne bloque plus une partie), et nombre de requêtes simultanées plafonné pour
+// tout le serveur (sinon quelques clients en boucle nous feraient bloquer par Deezer).
+const DEEZER_TIMEOUT_MS = 8000;
+const DEEZER_MAX_PARALLEL = 8;
+const DEEZER_MAX_WAITING = 200;
+let activeRequests = 0;
+const waitingRequests = [];
+
+async function deezerJson(url) {
+  if (activeRequests >= DEEZER_MAX_PARALLEL) {
+    if (waitingRequests.length >= DEEZER_MAX_WAITING) {
+      throw new Error('Deezer est trop sollicité pour le moment. Réessaie dans un instant.');
+    }
+    // La place est transmise directement par la requête qui se termine.
+    await new Promise(resolve => waitingRequests.push(resolve));
+  } else {
+    activeRequests++;
+  }
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(DEEZER_TIMEOUT_MS) });
+    if (!response.ok) throw new Error(`Erreur Deezer API (${response.status})`);
+    return await response.json();
+  } catch (err) {
+    if (err && err.name === 'TimeoutError') throw new Error('Deezer ne répond pas. Réessaie dans un instant.');
+    throw err;
+  } finally {
+    const next = waitingRequests.shift();
+    if (next) next();
+    else activeRequests--;
+  }
+}
+
+// Demandes identiques et simultanées : une seule requête, dont tout le monde partage le résultat.
+const inFlight = new Map();
+function shareInFlight(key, load) {
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+  const promise = Promise.resolve().then(load).finally(() => inFlight.delete(key));
+  inFlight.set(key, promise);
+  return promise;
+}
+
 function cleanTitle(rawTitle) {
   if (!rawTitle) return '';
   return rawTitle
@@ -41,15 +84,11 @@ async function fetchPlaylistTracks(playlistId) {
   if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
     return cached;
   }
+  return shareInFlight(`playlist:${playlistId}`, () => loadPlaylistTracks(playlistId));
+}
 
-  const url = `https://api.deezer.com/playlist/${playlistId}`;
-  const response = await fetch(url);
-  
-  if (!response.ok) {
-    throw new Error(`Erreur Deezer API (${response.status})`);
-  }
-
-  const data = await response.json();
+async function loadPlaylistTracks(playlistId) {
+  const data = await deezerJson(`https://api.deezer.com/playlist/${playlistId}`);
   if (data.error) {
     throw new Error(data.error.message || 'Erreur lors du chargement de la playlist');
   }
@@ -87,9 +126,9 @@ async function fetchPlaylistTracks(playlistId) {
 function parsePlaylistId(input) {
   if (!input) return null;
   const str = input.toString().trim();
-  const match = str.match(/playlist\/(\d+)/i);
+  const match = str.match(/playlist\/(\d{1,20})(?!\d)/i);
   if (match) return match[1];
-  if (/^\d+$/.test(str)) return str;
+  if (/^\d{1,20}$/.test(str)) return str;
   return null;
 }
 
@@ -167,13 +206,12 @@ async function fetchMergedPlaylists(cacheKey, playlistIds, errorMessage) {
   if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
     return cached.tracks;
   }
+  return shareInFlight(`merged:${cacheKey}`, () => loadMergedPlaylists(cacheKey, playlistIds, errorMessage));
+}
 
+async function loadMergedPlaylists(cacheKey, playlistIds, errorMessage) {
   const responses = await Promise.all(
-    playlistIds.map(id =>
-      fetch(`https://api.deezer.com/playlist/${id}`)
-        .then(r => r.json())
-        .catch(() => null)
-    )
+    playlistIds.map(id => deezerJson(`https://api.deezer.com/playlist/${id}`).catch(() => null))
   );
 
   const seenIds = new Set();
@@ -242,11 +280,12 @@ async function getFreshTrackPreview(trackId) {
   if (cached && Date.now() < cached.expiresAt) {
     return cached.url;
   }
+  return shareInFlight(`track:${strId}`, () => loadTrackPreview(strId));
+}
 
+async function loadTrackPreview(strId) {
   try {
-    const res = await fetch(`https://api.deezer.com/track/${strId}`);
-    if (!res.ok) return null;
-    const data = await res.json();
+    const data = await deezerJson(`https://api.deezer.com/track/${strId}`);
     if (!data.preview) return null;
 
     setBounded(trackPreviewCache, strId, {
@@ -296,11 +335,7 @@ async function searchPlaylists(query) {
     return cached.results;
   }
 
-  const response = await fetch(`https://api.deezer.com/search/playlist?q=${encodeURIComponent(q)}&limit=12`);
-  if (!response.ok) {
-    throw new Error(`Erreur Deezer API (${response.status})`);
-  }
-  const data = await response.json();
+  const data = await deezerJson(`https://api.deezer.com/search/playlist?q=${encodeURIComponent(q)}&limit=12`);
   if (data.error) {
     throw new Error(data.error.message || 'Recherche Deezer impossible');
   }
