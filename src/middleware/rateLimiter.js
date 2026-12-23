@@ -110,6 +110,13 @@ const accountActionLimiter = new SimpleRateLimiter(
   'Trop de tentatives. Patiente quelques minutes avant de réessayer.'
 );
 
+// Copie des données d'un compte : jusqu'à 150 Ko avec une photo.
+const exportLimiter = new SimpleRateLimiter(
+  5 * 60 * 1000,
+  20,
+  'Trop de téléchargements. Patiente quelques minutes.'
+);
+
 // Création de salons (écran hôte et mode sans écran) : un salon coûte de la mémoire et un QR code.
 const roomLimiter = new SimpleRateLimiter(
   10 * 60 * 1000,
@@ -154,6 +161,7 @@ module.exports = {
   rejoinFailLimiter,
   startLimiter,
   accountActionLimiter,
+  exportLimiter,
   joinFailLimiter,
   joinLimiter,
   authLimiter,

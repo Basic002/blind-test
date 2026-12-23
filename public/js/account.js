@@ -211,6 +211,30 @@
     }
   });
 
+  // Enregistre une copie des données du compte dans un fichier.
+  async function downloadData(btn) {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/auth/export', { headers: { Authorization: `Bearer ${authToken}` } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Réessaie dans un instant.');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `melovix-${data.compte.pseudo.replace(/\s+/g, '-')}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      showToast('check', 'Données téléchargées', 'Le fichier contient ta photo et tes amis : garde-le pour toi.');
+    } catch (err) {
+      showToast('lock', 'Téléchargement impossible', err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   // Bloc « Sécurité du compte » dans le profil (seulement pour un compte connecté).
   const box = document.createElement('div');
   box.id = 'account-security-box';
@@ -221,11 +245,14 @@
     <div class="account-security-actions">
       <button type="button" class="btn btn-secondary account-btn" data-open-panel="password">Changer le mot de passe</button>
       <button type="button" class="btn btn-secondary account-btn" data-open-panel="regen">Code de secours</button>
+      <button type="button" class="btn btn-secondary account-btn" id="account-download-data">Télécharger mes données</button>
       <button type="button" class="btn account-btn account-btn-danger" data-open-panel="delete">Supprimer mon compte</button>
     </div>`;
   box.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-open-panel]');
     if (btn) openPanel(btn.dataset.openPanel);
+    const download = e.target.closest('#account-download-data');
+    if (download) downloadData(download);
   });
 
   const profileModal = document.getElementById('modal-profile');

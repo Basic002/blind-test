@@ -89,7 +89,7 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
 Les joueurs peuvent rejoindre en **mode Invité** express ou créer un **Compte joueur** persistant :
 
 - **Code de secours** affiché une seule fois à l'inscription : il permet de choisir un nouveau mot de passe en cas d'oubli (« Mot de passe oublié ? »), puis un nouveau code est donné.
-- Depuis son profil : **changer son mot de passe** (les autres appareils sont déconnectés et un nouveau code de secours est donné), générer un nouveau code de secours, ou **supprimer son compte** et toutes ses données.
+- Depuis son profil : **changer son mot de passe** (les autres appareils sont déconnectés et un nouveau code de secours est donné), générer un nouveau code de secours, **télécharger ses données** (fichier JSON), ou **supprimer son compte** et toutes ses données.
 - **Mentions légales et politique de confidentialité** sur `/mentions-legales` et `/confidentialite`.
 
 ### Niveaux & Titres Honorifiques
@@ -146,6 +146,7 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
    - Restent un pseudo, un avatar ou un selfie facultatif, les statistiques de jeu et, en mémoire seulement, l'adresse IP (limites anti-abus) : le détail est dans la page de confidentialité.
    - Les adresses IP ne sont jamais persistées sur disque.
    - Photos effacées du serveur dès qu'elles ne servent plus (photo remplacée, joueur parti, salon fermé).
+   - Copie des données du compte en libre-service (`GET /api/auth/export`), sans aucun secret, même haché.
    - Suppression du compte en libre-service (mot de passe exigé) : profil, statistiques, sessions et présence dans les listes d'amis effacés.
 2. **Cryptographie & Mots de Passe** :
    - Mots de passe salés individuellement avec un sel cryptographique aléatoire de 128 bits.
@@ -228,7 +229,7 @@ blind-test/
 │   │   ├── leaderboard.js     # Fenêtre du classement global
 │   │   ├── a11y.js            # Accessibilité clavier des éléments cliquables
 │   │   ├── friends.js         # Fenêtre « Amis & rivaux » (manette)
-│   │   ├── account.js         # Sécurité du compte : mot de passe, code de secours, suppression
+│   │   ├── account.js         # Sécurité du compte : mot de passe, code de secours, données, suppression
 │   │   ├── hostless.js        # Mode sans écran hôte (manette du chef de salon)
 │   │   ├── cursor.js          # Curseur néon personnalisé avec traînée sur canvas
 │   │   └── wakelock.js        # Anti-veille écran (Screen Wake Lock API)
@@ -256,6 +257,7 @@ blind-test/
     ├── test-hostless.js       # Mode sans écran hôte
     ├── test-account-security.js # Mot de passe oublié, changement de mot de passe, suppression du compte
     ├── test-profile-privacy.js  # Profils visibles seulement dans le salon
+    ├── test-account-export.js # Télécharger mes données : contenu complet, aucun secret
     ├── test-account-races.js  # Demandes simultanées sur un compte, sauvegardes, entretien
     ├── test-audio-relay.js    # Extraits : coupure de Deezer, connexions libérées
     ├── test-photos.js         # Photos : mémoire plafonnée, effacement, limites

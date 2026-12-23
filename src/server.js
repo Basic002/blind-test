@@ -11,7 +11,7 @@ const { ACHIEVEMENTS } = require('./config/achievements');
 const { LEVELS } = require('./config/levels');
 const RoomManager = require('./services/roomManager');
 const accountManager = require('./services/accountManager');
-const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter, audioLimiter, photoLimiter, rejoinFailLimiter, startLimiter } = require('./middleware/rateLimiter');
+const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter, exportLimiter, audioLimiter, photoLimiter, rejoinFailLimiter, startLimiter } = require('./middleware/rateLimiter');
 const { getPhoto } = require('./utils/avatarStore');
 const { getFreshTrackPreview, searchPlaylists } = require('./services/deezerService');
 const { getClientIp, rateLimitKey, TRUST_PROXY } = require('./utils/clientIp');
@@ -200,6 +200,15 @@ app.post('/api/auth/delete-account', accountActionLimiter.middleware('account'),
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
+});
+
+// Copie des données du compte. Pas de mot de passe redemandé : une session ouverte affiche
+// déjà ces informations dans le profil.
+app.get('/api/auth/export', exportLimiter.middleware('export'), (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Non authentifié' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(accountManager.exportAccount(user.id));
 });
 
 app.get('/api/auth/me', (req, res) => {

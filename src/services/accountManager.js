@@ -696,6 +696,39 @@ class AccountManager {
     return user ? this.sanitizeUser(user) : null;
   }
 
+  // Copie de toutes les données d'un compte, remise à son titulaire (droit d'accès et de
+  // portabilité). Les secrets (mot de passe, code de secours, sessions), même hachés, n'y sont
+  // pas ; un champ ajouté plus tard au compte doit être ajouté ici (vérifié par les tests).
+  exportAccount(userId) {
+    const user = this.accounts.get(userId);
+    if (!user) throw new Error('Compte introuvable.');
+    const date = ms => (ms ? new Date(ms).toISOString() : null);
+    const levelInfo = getLevelInfo(user.progression?.xp || 0);
+    return {
+      aPropos: 'Copie des données de ton compte Melovix. Ton mot de passe, ton code de secours et tes jetons de connexion n\'y figurent pas.',
+      exporteLe: date(Date.now()),
+      compte: {
+        identifiant: user.id,
+        pseudo: user.username,
+        avatar: user.avatar,
+        creeLe: date(user.createdAt),
+        derniereConnexion: date(user.lastLoginAt),
+        motDePasseChangeLe: date(user.passwordChangedAt),
+        codeDeSecoursCreeLe: date(user.recoveryCreatedAt),
+        sessionsOuvertes: (user.sessions || []).map(s => ({ expireLe: date(s.expiresAt) }))
+      },
+      progression: { xp: user.progression?.xp || 0, niveau: levelInfo.level, titre: levelInfo.title },
+      statistiques: user.stats,
+      succes: this.getAchievementsForUser(userId)
+        .filter(a => a.isUnlocked)
+        .map(a => ({ nom: a.name, description: a.description, obtenuLe: date(a.unlockedAt) })),
+      amis: (user.friends || [])
+        .map(id => this.accounts.get(id))
+        .filter(Boolean)
+        .map(f => f.username)
+    };
+  }
+
   updateAvatar(userId, newAvatar) {
     const user = this.accounts.get(userId);
     if (!user) return null;
