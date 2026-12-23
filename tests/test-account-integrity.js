@@ -26,6 +26,8 @@ function joinResult(socket, payload) {
 
 async function run() {
   console.log('--- TEST : INTÉGRITÉ DU CLASSEMENT ---');
+  // Aucun appel réel à Deezer : les morceaux de ce test sont inventés.
+  global.fetch = async () => { throw new Error('hors ligne (test)'); };
   const suffix = Math.floor(Math.random() * 10000);
   const account = await accountManager.register(`Integre${suffix}`, 'secret123', 'fox');
 

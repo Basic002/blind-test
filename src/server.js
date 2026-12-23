@@ -75,9 +75,10 @@ const CONTENT_SECURITY_POLICY = [
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: blob: https:",
+  // Pochettes : uniquement depuis Deezer.
+  "img-src 'self' data: blob: https://*.dzcdn.net",
   "media-src 'self' data: blob: https://*.dzcdn.net",
-  "connect-src 'self' ws: wss:",
+  "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -348,14 +349,6 @@ app.get('/api/deezer/search-playlists', searchLimiter.middleware(), async (req, 
   }
 });
 
-app.get('/api/server-info', (req, res) => {
-  res.json({
-    ip: localIp,
-    port: PORT,
-    baseUrl
-  });
-});
-
 app.get('/host', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/host.html'));
 });
@@ -366,6 +359,20 @@ app.get(['/mentions-legales', '/confidentialite'], (req, res) => {
 
 app.get('/play', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/index.html'));
+});
+
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Adresse inconnue' });
+});
+
+// Dernier recours : une requête invalide (JSON mal formé, trop volumineux, adresse mal encodée)
+// reçoit une réponse courte. Par défaut, Express renverrait le détail de l'erreur avec les
+// chemins des fichiers du serveur. Les quatre paramètres sont nécessaires à Express.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err && err.status >= 400 && err.status < 500 ? err.status : 500;
+  if (status === 500) console.error('Erreur HTTP inattendue :', err);
+  res.status(status).json({ error: status === 500 ? 'Erreur du serveur' : 'Requête invalide' });
 });
 
 const roomManager = new RoomManager(io);

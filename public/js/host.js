@@ -2162,7 +2162,7 @@ socket.on('round_ended_host', (data) => {
   }
   switchView('reveal');
 
-  const coverUrl = data.track.cover || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400';
+  const coverUrl = data.track.cover || '/logo.svg';
   document.getElementById('reveal-cover').src = coverUrl;
   const glow = document.getElementById('reveal-glow') || document.getElementById('reveal-cover-glow');
   if (glow) glow.style.backgroundImage = `url('${coverUrl}')`;

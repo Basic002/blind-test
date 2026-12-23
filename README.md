@@ -32,8 +32,9 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
 | Variable | Rôle |
 | :--- | :--- |
 | `PORT` | Port d'écoute (3000 par défaut) |
+| `HOST` | Interface d'écoute (`0.0.0.0` par défaut : tout le réseau). Mettre `127.0.0.1` derrière un proxy installé sur la même machine |
 | `PUBLIC_URL` | Adresse publique affichée et encodée dans le QR code |
-| `TRUST_PROXY` | `1` si le serveur est derrière un proxy de confiance (reverse proxy, tunnel) : l'IP réelle des joueurs est alors lue dans `X-Forwarded-For` |
+| `TRUST_PROXY` | `1` si le serveur est derrière un proxy de confiance (reverse proxy, tunnel) : l'IP réelle des joueurs est alors lue dans `X-Forwarded-For`. **Indispensable derrière un proxy** : sinon tous les joueurs partagent les mêmes limites (un avertissement s'affiche au démarrage) |
 | `MELOVIX_DATA_DIR` | Dossier de stockage des comptes (`data/` par défaut) |
 
 ---
@@ -137,10 +138,12 @@ L'application intègre une sélection variée de playlists Deezer prêtes à l'e
 
 Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
 
-1. **Zéro Donnée Personnelle (RGPD)** :
+1. **Données Personnelles Minimales (RGPD)** :
    - Aucun nom, prénom, email, numéro de téléphone ou coordonnée n'est collecté.
    - Aucun traceur publicitaire ou outil analytique tiers (pas de Google Analytics, Meta Pixel, etc.).
+   - Restent un pseudo, un avatar ou un selfie facultatif, les statistiques de jeu et, en mémoire seulement, l'adresse IP (limites anti-abus) : le détail est dans la page de confidentialité.
    - Les adresses IP ne sont jamais persistées sur disque.
+   - Photos effacées du serveur dès qu'elles ne servent plus (photo remplacée, joueur parti, salon fermé).
    - Suppression du compte en libre-service (mot de passe exigé) : profil, statistiques, sessions et présence dans les listes d'amis effacés.
 2. **Cryptographie & Mots de Passe** :
    - Mots de passe salés individuellement avec un sel cryptographique aléatoire de 128 bits.
@@ -152,15 +155,16 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
    - Code de secours stocké sous forme de condensat, à usage unique ; même message d'erreur pour un pseudo ou un code faux. Changer ou réinitialiser son mot de passe révoque toutes les sessions et remplace le code de secours.
 3. **Exclusion Git Étanche** :
    - Le dossier `data/*` est entièrement exclu du versionnement Git pour protéger les données locales de compte.
-   - Écriture atomique de `accounts.json` (fichier temporaire puis renommage) : pas de fichier corrompu en cas de coupure. Un fichier illisible est mis de côté au lieu d'être écrasé.
+   - Écriture atomique de `accounts.json` (fichier temporaire puis renommage) : pas de fichier corrompu en cas de coupure. Un fichier illisible est mis de côté au lieu d'être écrasé (copie effacée après 30 jours). Une sauvegarde ratée est retentée, et un compte supprimé ne peut pas être réécrit par une sauvegarde en retard.
+   - Opérations sensibles d'un même compte exécutées l'une après l'autre : deux demandes simultanées ne laissent jamais un compte à moitié modifié.
 4. **Protections Anti-Abus & Robustesse** :
-   - **Rate Limiting** : Limiteur de débit à fenêtre glissante sur l'authentification (un seul compteur HTTP + Socket.IO par IP), plus un verrouillage par compte et par adresse après 10 échecs en 15 minutes (100 toutes adresses confondues) : un tiers ne peut pas bloquer la connexion, la réinitialisation ni la suppression d'un compte. En IPv6, les limites s'appliquent au bloc /64. Mots de passe de 8 caractères minimum, les plus courants refusés. La déconnexion révoque la session côté serveur (`POST /api/auth/logout`).
-   - **Protection DoS** : Limite stricte de taille des requêtes JSON (10 ko, 200 ko pour l'envoi d'avatar) et des messages Socket.IO (256 ko). Un message Socket.IO mal formé ne peut pas arrêter le serveur. Création de salons limitée (20 par appareil toutes les 10 minutes, 5 ouverts en même temps par adresse, 1 000 au total, un seul par écran, fermeture des salons vides après une heure), 40 joueurs par salon et 30 arrivées par minute et par adresse, photos des joueurs envoyées par lien (`/api/avatar/<empreinte>`, téléchargées une fois) au lieu d'être recopiées dans chaque liste, codes de salon à 5 caractères (plus de 33 millions de combinaisons) et essais erronés limités, changements d'avatar et d'équipe limités en fréquence, caches bornés.
-   - **Anti-triche** : propositions aux identifiants aléatoires et extraits servis par un lien opaque (`/api/audio/<jeton>`) : rien dans les données d'une manche ne trahit la bonne réponse. Un compte n'occupe qu'une place par salon, et une partie jouée seul (ou face à des invités qui ne répondent jamais) ne compte pas comme victoire.
+   - **Rate Limiting** : Limiteur de débit à fenêtre glissante sur l'authentification (un seul compteur HTTP + Socket.IO par IP), plus un verrouillage par compte et par adresse après 10 échecs en 15 minutes (100 toutes adresses confondues) : un tiers ne peut bloquer ni la réinitialisation par code de secours ni la suppression d'un compte. Seule une attaque menée depuis au moins 10 adresses différentes peut suspendre la connexion par mot de passe, pour 15 minutes. En IPv6, les limites s'appliquent au bloc /64. Mots de passe de 8 caractères minimum, les plus courants refusés. La déconnexion révoque la session côté serveur (`POST /api/auth/logout`).
+   - **Protection DoS** : Limite stricte de taille des requêtes JSON (10 ko, 200 ko pour l'envoi d'avatar) et des messages Socket.IO (256 ko). Un message Socket.IO mal formé ou une coupure de Deezer en plein extrait ne peut pas arrêter le serveur. Débit limité à 25 messages par seconde et par appareil (déconnexion si l'appareil insiste), 200 connexions par adresse. Requêtes vers Deezer regroupées, 8 en parallèle au plus, avec délai maximal ; lancements de partie espacés. Photos plafonnées à 64 Mo en mémoire. Création de salons limitée (20 par appareil toutes les 10 minutes, 5 ouverts en même temps par adresse, 1 000 au total, un seul par écran, fermeture des salons vides après une heure), 40 joueurs par salon et 30 arrivées par minute et par adresse, photos des joueurs envoyées par lien (`/api/avatar/<empreinte>`, téléchargées une fois) au lieu d'être recopiées dans chaque liste, codes de salon à 5 caractères (plus de 33 millions de combinaisons) et essais erronés limités, changements d'avatar et d'équipe limités en fréquence, caches bornés.
+   - **Anti-triche** : propositions aux identifiants aléatoires et extraits servis par un lien opaque (`/api/audio/<jeton>`) : rien dans les données d'une manche ne trahit la bonne réponse. Points, vies et XP ne changent qu'à la révélation. Un compte n'occupe qu'une place par salon, et une victoire demande d'avoir répondu à au moins un tiers des manches face à un adversaire qui en a fait autant. Limite connue : une personne qui joue avec deux appareils peut toujours se laisser gagner, et en mode sans écran l'extrait suivant est préchargé pendant la révélation.
    - **Même origine uniquement** : aucune politique CORS ouverte, l'API n'est utilisable que depuis le site lui-même.
    - **Derrière un proxy** : l'IP réelle n'est lue dans `X-Forwarded-For` (dernière adresse, ajoutée par le proxy) que si `TRUST_PROXY` est activé (sinon un joueur pourrait contourner le limiteur de débit).
    - **Protection XSS & Injections** : Validation regex stricte des pseudonymes (2 à 16 caractères), échappement HTML systématique sur toutes les vues, avatars limités aux icônes du jeu et aux photos JPEG/PNG/WebP encodées (aucun lien externe).
-   - **En-têtes HTTP sécurisés** : `Content-Security-Policy` (aucun script en ligne ni CDN : les confettis sont servis localement), `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Permissions-Policy`, HSTS en HTTPS.
+   - **En-têtes HTTP sécurisés** : `Content-Security-Policy` (aucun script en ligne ni CDN : les confettis sont servis localement ; images limitées à ce serveur et à Deezer), `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Permissions-Policy`, HSTS en HTTPS.
    - **Confidentialité** : les selfies n'apparaissent pas dans le classement global public (seulement pour soi et ses amis mutuels). Les identifiants de compte ne sont jamais envoyés aux autres joueurs : le profil d'un joueur ne se consulte que depuis son salon, le temps de la partie.
 
 ---
@@ -249,6 +253,10 @@ blind-test/
     ├── test-hostless.js       # Mode sans écran hôte
     ├── test-account-security.js # Mot de passe oublié, changement de mot de passe, suppression du compte
     ├── test-profile-privacy.js  # Profils visibles seulement dans le salon
+    ├── test-account-races.js  # Demandes simultanées sur un compte, sauvegardes, entretien
+    ├── test-audio-relay.js    # Extraits : coupure de Deezer, connexions libérées
+    ├── test-photos.js         # Photos : mémoire plafonnée, effacement, limites
+    ├── test-room-abuse.js     # Reconnexions, lancements et messages en rafale, salons abandonnés
     ├── test-room-flood.js     # Salon inondé : photos par lien, plafonds, salons inactifs, IPv6
     └── test-pages.js          # Pages (dont mentions légales) et en-têtes de sécurité
 ```

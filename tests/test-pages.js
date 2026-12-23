@@ -24,8 +24,26 @@ async function run() {
     assert(/supprimer mon compte/i.test(html) && /CNIL/.test(html), 'La page explique l\'effacement et le recours à la CNIL');
     const csp = res.headers.get('content-security-policy') || '';
     assert(csp.includes("script-src 'self'"), 'La CSP doit s\'appliquer aux pages légales');
+    assert(!/img-src[^;]*https:(;| |$)/.test(csp) && !/connect-src[^;]*wss?:/.test(csp), 'Images et connexions limitées aux serveurs utilisés');
   }
   console.log('✅ Mentions légales et confidentialité servies (3 adresses)');
+
+  // Requêtes invalides : réponse courte, sans détail interne ni chemin de fichier.
+  const bad = [
+    await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{cassé' }),
+    await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ a: 'x'.repeat(20000) }) }),
+    await fetch(`${base}/api/adresse-inconnue`),
+    await fetch(`${base}/api/server-info`)
+  ];
+  assert(bad.map(r => r.status).join() === '400,413,404,404', `Codes d'erreur attendus (${bad.map(r => r.status)})`);
+  for (const res of bad) {
+    const body = await res.text();
+    assert(!/node_modules|[\\/]src[\\/]|\bat /.test(body) && body.length < 200, `Aucun détail interne dans la réponse (${body.slice(0, 80)})`);
+  }
+  console.log('✅ Requêtes invalides : aucune information interne révélée');
+
+  const clientCode = ['host', 'player', 'hostless', 'recap'].map(f => fs.readFileSync(path.join(__dirname, `../public/js/${f}.js`), 'utf8')).join();
+  assert(!/unsplash/.test(clientCode), 'Aucune image chargée depuis un service non annoncé');
 
   for (const page of ['index.html', 'host.html']) {
     const html = fs.readFileSync(path.join(__dirname, '../public', page), 'utf8');
