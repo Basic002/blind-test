@@ -1,4 +1,18 @@
-// Page légale : effacer en un geste tout ce que Melovix garde sur cet appareil.
+// Retour au jeu : la page s'ouvre dans un nouvel onglet, le jeu continue dans l'autre. On referme
+// donc cet onglet. S'il n'a pas été ouvert par le jeu, le lien mène à l'écran d'où l'on vient.
+const gameScreen = new URLSearchParams(window.location.search).get('ecran') === 'hote' ? '/host' : '/';
+document.querySelectorAll('[data-back-to-game]').forEach(link => {
+  link.href = gameScreen;
+  link.addEventListener('click', (e) => {
+    if (!window.opener || window.opener.closed) return;
+    e.preventDefault();
+    window.close();
+    // Fermeture refusée par le navigateur : on suit le lien.
+    setTimeout(() => { window.location.href = gameScreen; }, 400);
+  });
+});
+
+// Effacer en un geste tout ce que Melovix garde sur cet appareil.
 document.getElementById('legal-clear-device').addEventListener('click', async () => {
   if (!window.confirm('Effacer ta session, tes préférences et ton selfie gardés sur cet appareil ? Ton compte, si tu en as un, n\'est pas supprimé.')) return;
   const token = localStorage.getItem('blindtest_token');

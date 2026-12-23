@@ -64,6 +64,9 @@ async function run() {
     const html = fs.readFileSync(path.join(__dirname, '../public', page), 'utf8');
     assert(html.includes('href="/legal.html'), `${page} doit renvoyer vers la page de confidentialité`);
   }
+  const host = fs.readFileSync(path.join(__dirname, '../public/host.html'), 'utf8');
+  const hostLinks = host.match(/href="\/legal\.html[^"]*"/g) || [];
+  assert(hostLinks.length > 0 && hostLinks.every(l => l.includes('?ecran=hote')), 'Depuis l\'écran hôte, la page légale sait revenir à l\'écran hôte');
   const index = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   assert(index.includes('id="auth-privacy-notice"'), 'L\'inscription doit mentionner la politique de confidentialité');
   console.log('✅ Liens depuis la manette, l\'écran hôte et l\'inscription');
