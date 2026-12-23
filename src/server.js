@@ -11,7 +11,7 @@ const { ACHIEVEMENTS } = require('./config/achievements');
 const { LEVELS } = require('./config/levels');
 const RoomManager = require('./services/roomManager');
 const accountManager = require('./services/accountManager');
-const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter, audioLimiter } = require('./middleware/rateLimiter');
+const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter, audioLimiter, photoLimiter } = require('./middleware/rateLimiter');
 const { getPhoto } = require('./utils/avatarStore');
 const { getFreshTrackPreview, searchPlaylists } = require('./services/deezerService');
 const { getClientIp, rateLimitKey, TRUST_PROXY } = require('./utils/clientIp');
@@ -209,6 +209,10 @@ app.post('/api/auth/avatar', (req, res) => {
     const user = getAuthUser(req);
     if (!user) return res.status(401).json({ error: 'Non authentifié' });
     const { avatar } = req.body || {};
+    if (isPhoto(avatar)) {
+      const check = photoLimiter.isAllowed(`compte:${rateLimitKey(getClientIp(req.headers, req.socket.remoteAddress))}`);
+      if (!check.allowed) return res.status(429).json({ error: check.message });
+    }
     const updatedUser = accountManager.updateAvatar(user.id, avatar);
     if (!updatedUser) return res.status(400).json({ error: 'Mise à jour impossible' });
     res.json({ user: updatedUser });
@@ -261,12 +265,12 @@ app.delete('/api/friends/:friendId', (req, res) => {
 });
 
 // Photo d'un joueur, par son empreinte (voir utils/avatarStore). Contenu immuable : le
-// navigateur la garde en cache et ne la télécharge qu'une fois.
+// navigateur la garde en cache une heure (le temps d'une partie) et ne la télécharge qu'une fois.
 app.get('/api/avatar/:hash', (req, res) => {
   const photo = getPhoto(req.params.hash);
   if (!photo) return res.status(404).end();
   res.setHeader('Content-Type', photo.type);
-  res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
+  res.setHeader('Cache-Control', 'private, max-age=3600, immutable');
   res.send(photo.body);
 });
 
@@ -367,6 +371,10 @@ const roomManager = new RoomManager(io);
 // (jusqu'à 150 Ko), l'écran la retrouve dans sa liste de joueurs.
 function iconAvatar(avatar) {
   return typeof avatar === 'string' && !avatar.startsWith('data:') ? avatar : null;
+}
+
+function isPhoto(avatar) {
+  return typeof avatar === 'string' && avatar.startsWith('data:');
 }
 
 function joinUrlFor(roomCode) {
@@ -534,6 +542,7 @@ io.on('connection', (socket) => {
     if (tooSoon('avatar', 1000)) return;
     try {
       if (!avatar) return;
+      if (isPhoto(avatar) && !photoLimiter.isAllowed(`salon:${rateIp()}`).allowed) return;
       const res = roomManager.updatePlayerAvatar(socket.id, avatar);
       if (res) {
         socket.emit('avatar_changed', { avatar: res.player.avatar });
@@ -544,7 +553,8 @@ io.on('connection', (socket) => {
   on('update_account_avatar', (payload) => {
     try {
       const { avatar, token } = payload || {};
-      if (!avatar) return;
+      if (!avatar || tooSoon('account-avatar', 1000)) return;
+      if (isPhoto(avatar) && !photoLimiter.isAllowed(`compte:${rateIp()}`).allowed) return;
       // L'identité vient uniquement du token : un userId envoyé par le client n'est jamais pris en compte.
       const u = accountManager.getUserByToken(token);
       if (!u) return;

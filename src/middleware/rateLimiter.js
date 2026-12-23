@@ -95,6 +95,13 @@ const audioLimiter = new SimpleRateLimiter(
   'Trop d\'extraits demandés. Patiente une minute.'
 );
 
+// Nouvelles photos d'avatar (les icônes ne sont pas comptées) : jusqu'à 150 Ko chacune.
+const photoLimiter = new SimpleRateLimiter(
+  60 * 1000,
+  20,
+  'Trop de photos envoyées. Patiente une minute.'
+);
+
 // Actions sensibles sur un compte (changer ou réinitialiser le mot de passe, code de secours,
 // suppression) : elles testent un secret, en plus du verrouillage par compte.
 const accountActionLimiter = new SimpleRateLimiter(
@@ -128,6 +135,7 @@ module.exports = {
   SimpleRateLimiter,
   roomLimiter,
   audioLimiter,
+  photoLimiter,
   accountActionLimiter,
   joinFailLimiter,
   joinLimiter,

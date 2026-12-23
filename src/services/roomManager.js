@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const { getTracksForTheme, getFreshTrackPreview, getCachedTrackCover } = require('./deezerService');
 const { THEMES } = require('../config/themes');
 const { sanitizeAvatar } = require('../utils/sanitize');
-const { publicAvatar } = require('../utils/avatarStore');
+const { publicAvatar, forgetPhoto } = require('../utils/avatarStore');
 const {
   shuffleArray,
   getTrackCategory,
@@ -419,18 +419,33 @@ class RoomManager {
       this.socketToRoom.delete(p.id);
     }
     this.rooms.delete(room.code);
+    for (const p of room.players.values()) this.releasePhoto(p.avatar);
+  }
+
+  // Photo devenue inutile (joueur parti, photo remplacée, salon fermé) : retirée du serveur,
+  // sauf si un autre joueur utilise exactement la même.
+  releasePhoto(avatar) {
+    if (typeof avatar !== 'string' || !avatar.startsWith('data:')) return;
+    for (const room of this.rooms.values()) {
+      for (const p of room.players.values()) if (p.avatar === avatar) return;
+    }
+    forgetPhoto(avatar);
   }
 
   // Compte supprimé : ses manettes encore en jeu continuent comme invitées (aucune
   // statistique ni XP ne sera plus enregistrée pour ce compte), et sa photo disparaît
   // aussitôt des écrans du salon.
   forgetAccount(userId) {
+    const photos = new Set();
     for (const room of this.rooms.values()) {
       let changed = false;
       for (const player of room.players.values()) {
         if (player.userId !== userId) continue;
         player.userId = null;
-        if (typeof player.avatar === 'string' && player.avatar.startsWith('data:')) player.avatar = 'fox';
+        if (typeof player.avatar === 'string' && player.avatar.startsWith('data:')) {
+          photos.add(player.avatar);
+          player.avatar = 'fox';
+        }
         changed = true;
       }
       if (changed) {
@@ -441,6 +456,7 @@ class RoomManager {
         });
       }
     }
+    for (const avatar of photos) this.releasePhoto(avatar);
   }
 
   // Retire immédiatement un socket de son salon actuel (sans délai de reconnexion).
@@ -460,6 +476,7 @@ class RoomManager {
     if (!player) return;
     if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
     room.players.delete(socketId);
+    this.releasePhoto(player.avatar);
     if (room.hostless && room.players.size === 0) {
       this.destroyRoom(room);
       return;
@@ -673,16 +690,8 @@ class RoomManager {
     if (!room) return null;
 
     if (room.hostSocketId === socketId) {
-      if (room.roundTimer) clearTimeout(room.roundTimer);
-      if (room.countdownTimer) clearTimeout(room.countdownTimer);
-      for (const p of room.players.values()) {
-        if (p.disconnectTimer) clearTimeout(p.disconnectTimer);
-      }
       this.io.to(room.code).emit('room_closed', { message: 'L\'hôte a quitté la partie.' });
-      for (const pId of room.players.keys()) {
-        this.socketToRoom.delete(pId);
-      }
-      this.rooms.delete(room.code);
+      this.destroyRoom(room);
       return { type: 'host_left', roomCode };
     }
 
@@ -702,6 +711,7 @@ class RoomManager {
         if (!current || current.connected) return;
         room.players.delete(player.id);
         this.socketToRoom.delete(player.id);
+        this.releasePhoto(player.avatar);
 
         // Salon sans écran devenu vide : il est supprimé.
         if (room.hostless && room.players.size === 0) {
@@ -798,7 +808,9 @@ class RoomManager {
     const targetPlayer = targetRoom ? targetRoom.players.get(socketId) : null;
     if (!targetRoom || !targetPlayer) return null;
     const cleanAvatar = sanitizeAvatar(newAvatar);
+    const previousAvatar = targetPlayer.avatar;
     targetPlayer.avatar = cleanAvatar;
+    if (previousAvatar !== cleanAvatar) this.releasePhoto(previousAvatar);
     this.io.to(targetRoom.code).emit('lobby_update', {
       players: this.getPlayersList(targetRoom),
       teamScores: this.getTeamScores(targetRoom),
@@ -1159,6 +1171,7 @@ class RoomManager {
     if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
     room.players.delete(playerId);
     this.socketToRoom.delete(playerId);
+    this.releasePhoto(player.avatar);
 
     if (!room.kicked) room.kicked = { nicknames: new Set(), userIds: new Set(), devices: new Set(), ips: new Set() };
     room.kicked.nicknames.add(player.nickname.toLowerCase());

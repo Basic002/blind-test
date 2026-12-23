@@ -279,9 +279,6 @@ function updateAccountAvatar(newAvatar) {
 
   if (currentUser) {
     currentUser.avatar = newAvatar;
-    if (currentUser.id && socket && socket.connected) {
-      socket.emit('update_account_avatar', { avatar: newAvatar, token: authToken });
-    }
     if (authToken) {
       fetch('/api/auth/avatar', {
         method: 'POST',
