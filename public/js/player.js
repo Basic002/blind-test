@@ -1830,7 +1830,7 @@ socket.on('round_start_player', handleRoundStartPlayer);
 let playerGamePaused = false;
 let playerPauseOverlay = null;
 
-function setPlayerPaused(paused) {
+function setPlayerPaused(paused, reason = null) {
   playerGamePaused = paused;
   if (!playerPauseOverlay) {
     playerPauseOverlay = document.createElement('div');
@@ -1847,6 +1847,11 @@ function setPlayerPaused(paused) {
     document.body.appendChild(playerPauseOverlay);
   }
   const hostless = window.melovixHostless;
+  if (reason === 'host_lost') {
+    playerPauseOverlay.querySelector('[data-pause-text]').textContent = 'Le grand écran a perdu la connexion. La partie reprendra dès son retour, là où elle s\'est arrêtée.';
+    playerPauseOverlay.style.display = 'flex';
+    return;
+  }
   const who = hostless && hostless.isActive()
     ? (hostless.isLeader() ? 'Tu as mis la partie en pause : appuie sur « Reprendre » pour continuer.' : 'Le chef de salon a mis la partie en pause.')
     : 'L\'hôte a mis la partie en pause.';
@@ -1854,9 +1859,9 @@ function setPlayerPaused(paused) {
   playerPauseOverlay.style.display = paused ? 'flex' : 'none';
 }
 
-socket.on('game_paused', () => {
+socket.on('game_paused', (data) => {
   if (playerTimerInterval) clearInterval(playerTimerInterval);
-  setPlayerPaused(true);
+  setPlayerPaused(true, data && data.reason);
   vibrate(40);
 });
 

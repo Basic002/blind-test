@@ -250,8 +250,14 @@ const AUDIO_TOKEN_MAX = 20000;
 
 // Marge après la fin du chrono pour laisser arriver les réponses de dernière seconde.
 const ROUND_GRACE_MS = 500;
+// Écran hôte coupé (Wi-Fi, page rechargée) : le salon l'attend ce temps-là avant de fermer.
+const HOST_GRACE_MS = 2 * 60 * 1000;
+// Coupures subies. Un départ volontaire ou une expulsion ferme le salon tout de suite.
+const CONNECTION_LOST_REASONS = new Set(['transport close', 'transport error', 'ping timeout']);
 // Mode sans écran : délai avant la révélation quand tout le monde a répondu.
 const HOSTLESS_ALL_ANSWERED_DELAY_MS = 1200;
+
+const HOST_VIEW_EVENTS = new Set(['round_start_host', 'round_ended_host', 'game_over_host']);
 
 class RoomManager {
   constructor(io) {
@@ -354,6 +360,8 @@ class RoomManager {
     const room = {
       code: roomCode,
       hostSocketId,
+      // Secret remis à l'écran hôte : lui seul peut reprendre le salon après une coupure.
+      hostToken: hostSocketId ? crypto.randomBytes(16).toString('hex') : null,
       creatorKey,
       lastActivityAt: Date.now(),
       status: 'lobby',
@@ -401,6 +409,8 @@ class RoomManager {
 
   emitToHost(room, event, payload) {
     if (!room) return;
+    // Dernier grand écran affiché, à redonner à un hôte qui revient après une coupure.
+    if (HOST_VIEW_EVENTS.has(event)) room.hostView = { event, payload };
     if (room.hostSocketId) {
       this.io.to(room.hostSocketId).emit(event, payload);
       return;
@@ -436,6 +446,7 @@ class RoomManager {
   destroyRoom(room) {
     this.clearRoomTimer(room);
     if (room.countdownTimer) clearTimeout(room.countdownTimer);
+    if (room.hostAwayTimer) clearTimeout(room.hostAwayTimer);
     for (const p of room.players.values()) {
       if (p.disconnectTimer) clearTimeout(p.disconnectTimer);
       this.socketToRoom.delete(p.id);
@@ -713,7 +724,83 @@ class RoomManager {
     return { room, player: foundPlayer, roundData };
   }
 
-  removeSocket(socketId) {
+  // L'écran hôte a perdu la connexion : la partie est mise en pause et le salon l'attend.
+  holdForHost(room) {
+    room.hostSocketId = null;
+    room.hostAway = true;
+    if (!room.paused && this.suspendGame(room, 'host_lost')) room.pausedByHostLoss = true;
+    room.hostAwayTimer = setTimeout(() => {
+      if (!this.rooms.has(room.code) || !room.hostAway) return;
+      this.io.to(room.code).emit('room_closed', { message: 'L\'écran hôte ne s\'est pas reconnecté.' });
+      this.destroyRoom(room);
+    }, HOST_GRACE_MS);
+    if (room.hostAwayTimer.unref) room.hostAwayTimer.unref();
+  }
+
+  // Retour de l'écran hôte. Le serveur n'a pas forcément encore remarqué la coupure :
+  // l'ancienne connexion est alors remplacée.
+  rejoinHost(roomCode, socketId, hostToken) {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.hostToken || typeof hostToken !== 'string' || room.hostToken !== hostToken) {
+      throw new Error('Ce salon n\'est plus ouvert.');
+    }
+    if (room.hostSocketId === socketId) return room;
+    if (this.getRoomBySocket(socketId)) this.leaveCurrentRoom(socketId);
+    if (room.hostSocketId) {
+      this.socketToRoom.delete(room.hostSocketId);
+      const old = this.io.sockets.sockets.get(room.hostSocketId);
+      if (old) {
+        old.leave(room.code);
+        old.emit('host_replaced');
+      }
+    }
+    if (room.hostAwayTimer) clearTimeout(room.hostAwayTimer);
+    room.hostAwayTimer = null;
+    room.hostAway = false;
+    room.hostSocketId = socketId;
+    this.socketToRoom.set(socketId, room.code);
+    this.touch(room);
+    return room;
+  }
+
+  // Remet l'écran hôte là où en est la partie, puis la relance si la coupure l'avait suspendue.
+  restoreHostView(room) {
+    if (room.startWhenHostBack) {
+      room.startWhenHostBack = false;
+      this.beginCountdown(room);
+      return;
+    }
+    const inGame = ['playing', 'round_result', 'game_over'].includes(room.status);
+    if (!inGame || !room.hostView) return;
+
+    const { event, payload } = room.hostView;
+    const round = room.currentRound;
+    const now = room.paused ? room.paused.since : Date.now();
+    const elapsedMs = room.status === 'playing' ? Math.max(0, now - round.startedAt) : 0;
+    const fresh = { ...payload, restored: true, elapsedMs };
+    if (room.status === 'playing') {
+      fresh.players = this.getPlayersList(room);
+      fresh.allAnswered = this.haveAllPlayersAnswered(room);
+    } else if (room.status === 'round_result') {
+      fresh.leaderboard = this.getPlayersList(room);
+    }
+    this.io.to(room.hostSocketId).emit(event, fresh);
+    if (room.status === 'game_over') return;
+
+    if (room.paused && room.pausedByHostLoss) {
+      this.continueGame(room);
+    } else if (room.paused) {
+      this.io.to(room.hostSocketId).emit('game_paused', { phase: room.paused.phase });
+    } else if (room.status === 'playing') {
+      this.io.to(room.hostSocketId).emit('game_resumed', {
+        phase: 'playing',
+        remainingMs: Math.max(0, round.duration * 1000 - elapsedMs),
+        duration: round.duration
+      });
+    }
+  }
+
+  removeSocket(socketId, reason = '') {
     const roomCode = this.socketToRoom.get(socketId);
     if (!roomCode) return null;
 
@@ -722,6 +809,10 @@ class RoomManager {
     if (!room) return null;
 
     if (room.hostSocketId === socketId) {
+      if (CONNECTION_LOST_REASONS.has(reason)) {
+        this.holdForHost(room);
+        return { type: 'host_away', roomCode };
+      }
       this.io.to(room.code).emit('room_closed', { message: 'L\'hôte a quitté la partie.' });
       this.destroyRoom(room);
       return { type: 'host_left', roomCode };
@@ -1065,6 +1156,10 @@ class RoomManager {
     this.warmTrackPreview(room.gameTracks[0]);
 
     room.status = 'countdown';
+    this.beginCountdown(room);
+  }
+
+  beginCountdown(room) {
     this.io.to(room.code).emit('game_countdown', { duration: 3 });
     if (room.countdownTimer) {
       clearTimeout(room.countdownTimer);
@@ -1072,6 +1167,11 @@ class RoomManager {
     room.countdownTimer = setTimeout(() => {
       room.countdownTimer = null;
       if (room.status !== 'countdown') return;
+      // Pas d'écran hôte pour jouer la musique : la première manche attend son retour.
+      if (room.hostAway) {
+        room.startWhenHostBack = true;
+        return;
+      }
       this.startRound(room);
     }, 3800);
   }
@@ -1196,6 +1296,7 @@ class RoomManager {
     room.roundTimer = null;
     room.roundTimerAction = null;
     room.paused = null;
+    room.pausedByHostLoss = false;
   }
 
   setRoomLocked(roomCode, socketId, locked) {
@@ -1262,6 +1363,10 @@ class RoomManager {
   pauseGame(roomCode, socketId) {
     const room = this.getRoom(roomCode);
     if (!this.canControlRoom(room, socketId) || room.paused) return false;
+    return this.suspendGame(room);
+  }
+
+  suspendGame(room, reason = null) {
     if (room.status !== 'playing' && room.status !== 'round_result') return false;
     if (!room.roundTimerAction) return false;
 
@@ -1269,16 +1374,20 @@ class RoomManager {
     clearTimeout(room.roundTimer);
     room.roundTimer = null;
     room.paused = { since: Date.now(), remainingMs, action: room.roundTimerAction, phase: room.status };
-    this.io.to(room.code).emit('game_paused', { phase: room.status });
+    this.io.to(room.code).emit('game_paused', { phase: room.status, reason });
     return true;
   }
 
   resumeGame(roomCode, socketId) {
     const room = this.getRoom(roomCode);
     if (!this.canControlRoom(room, socketId) || !room.paused) return false;
+    return this.continueGame(room);
+  }
 
+  continueGame(room) {
     const { since, remainingMs, action, phase } = room.paused;
     room.paused = null;
+    room.pausedByHostLoss = false;
     // Le temps de pause ne compte pas dans le temps de réponse (ni dans les points de rapidité).
     if (phase === 'playing' && room.currentRound) {
       room.currentRound.startedAt += Date.now() - since;
@@ -1762,6 +1871,8 @@ class RoomManager {
     this.clearRoomTimer(room);
     if (room.countdownTimer) clearTimeout(room.countdownTimer);
     room.status = 'lobby';
+    room.hostView = null;
+    room.startWhenHostBack = false;
     this.touch(room);
     room.currentRoundIndex = 0;
     room.currentRound = null;

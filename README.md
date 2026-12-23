@@ -46,6 +46,7 @@ $env:PUBLIC_URL = "https://melovix.mondomaine.fr"; npm start
   - Arbitre la partie en temps réel, synchronise les chronomètres, valide les réponses et calcule les points.
   - Gestion sécurisée des comptes, des sessions, de la progression (XP, niveaux) et des succès.
   - **Reconnexion instantanée** : jeton de session par joueur avec délai de grâce (3 minutes en partie, 15s en salle d'attente) pour retrouver son score, ses vies et la manche en cours après un rafraîchissement ou une coupure réseau.
+  - **Coupure de l'écran hôte** : la partie se met en pause et reprend au même endroit (chrono, musique, code du salon) si l'écran revient dans les 2 minutes, y compris après un rechargement de la page. Un secret remis à cet écran empêche quelqu'un d'autre de prendre le salon.
   - Détection automatique de l'IP Wi-Fi/Ethernet locale pour une connexion mobile instantanée sans configuration.
 - **Écran Hôte (TV / PC)** :
   - Diffuse le flux audio Deezer (extraits de 30 secondes) et la musique d'ambiance du salon.
@@ -257,6 +258,7 @@ blind-test/
     ├── test-audio-relay.js    # Extraits : coupure de Deezer, connexions libérées
     ├── test-photos.js         # Photos : mémoire plafonnée, effacement, limites
     ├── test-room-abuse.js     # Reconnexions, lancements et messages en rafale, salons abandonnés
+    ├── test-host-reconnect.js # Coupure de l'écran hôte : pause, reprise, secret
     ├── test-room-flood.js     # Salon inondé : photos par lien, plafonds, salons inactifs, IPv6
     └── test-pages.js          # Pages (dont mentions légales) et en-têtes de sécurité
 ```

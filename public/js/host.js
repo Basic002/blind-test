@@ -1337,7 +1337,94 @@ if (skipRoundBtn) {
   });
 }
 
-socket.emit('create_room');
+// ===== Ouverture du salon, et reprise après une coupure =====
+// Le salon et son secret sont gardés le temps de l'onglet : après une coupure Wi-Fi ou un
+// rechargement de la page, l'écran hôte reprend la partie au lieu d'ouvrir un nouveau salon.
+const HOST_SESSION_KEY = 'melovix_host_session';
+
+function saveHostSession(data) {
+  try {
+    sessionStorage.setItem(HOST_SESSION_KEY, JSON.stringify({ roomCode: data.roomCode, hostToken: data.hostToken }));
+  } catch (e) {}
+}
+
+function clearHostSession() {
+  try { sessionStorage.removeItem(HOST_SESSION_KEY); } catch (e) {}
+}
+
+function getHostSession() {
+  try {
+    const session = JSON.parse(sessionStorage.getItem(HOST_SESSION_KEY));
+    return session && session.roomCode && session.hostToken ? session : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+let hostConnectionBanner = null;
+function setHostConnectionLost(lost) {
+  if (!hostConnectionBanner) {
+    if (!lost) return;
+    hostConnectionBanner = document.createElement('div');
+    hostConnectionBanner.id = 'host-connection-banner';
+    hostConnectionBanner.className = 'host-announcement';
+    hostConnectionBanner.setAttribute('role', 'status');
+    hostConnectionBanner.setAttribute('aria-live', 'polite');
+    document.body.appendChild(hostConnectionBanner);
+  }
+  hostConnectionBanner.textContent = lost ? 'Connexion perdue : reconnexion en cours...' : '';
+  hostConnectionBanner.classList.toggle('visible', lost);
+}
+
+socket.on('connect', () => {
+  const session = getHostSession();
+  if (session) socket.emit('rejoin_host', session);
+  else if (!roomCode) socket.emit('create_room');
+});
+
+socket.on('disconnect', (reason) => {
+  setHostConnectionLost(true);
+  if (roundTimerInterval) clearInterval(roundTimerInterval);
+  audioPlayer.pause();
+  // Coupé par le serveur : la bibliothèque ne se reconnecte pas d'elle-même dans ce cas.
+  if (reason === 'io server disconnect') setTimeout(() => socket.connect(), 3000);
+});
+
+socket.on('rejoin_host_failed', async () => {
+  clearHostSession();
+  setHostConnectionLost(false);
+  const hadRoom = Boolean(roomCode);
+  roomCode = null;
+  if (!views.lobby.classList.contains('active')) {
+    await showHostDialog({
+      title: 'Partie terminée',
+      message: 'La coupure a duré trop longtemps et le salon a été fermé. Un nouveau salon va s\'ouvrir.',
+      confirmText: 'Nouveau salon',
+      isAlert: true
+    });
+    window.location.reload();
+    return;
+  }
+  socket.emit('create_room');
+  if (hadRoom) {
+    updateLobbyPlayers([]);
+    showHostAnnouncement('Le salon a été fermé après la coupure : voici un nouveau code');
+  }
+});
+
+// Même salon ouvert dans un autre onglet : c'est lui qui a la main désormais.
+socket.on('host_replaced', () => {
+  clearHostSession();
+  if (roundTimerInterval) clearInterval(roundTimerInterval);
+  audioPlayer.pause();
+  stopLobbyMusic(0.2);
+  showHostDialog({
+    title: 'Salon repris ailleurs',
+    message: 'Ce salon est maintenant affiché dans un autre onglet. Tu peux fermer celui-ci.',
+    confirmText: 'OK',
+    isAlert: true
+  });
+});
 
 let selectedGameMode = 'classic';
 let selectedSurvivalLives = 3;
@@ -1496,6 +1583,7 @@ socket.on('error_message', async (data) => {
 // Salon fermé par le serveur après une longue inactivité sans joueur : on en rouvre un.
 socket.on('room_expired', () => {
   roomCode = null;
+  clearHostSession();
   // Fermé pendant une partie ou sur l'écran de fin : on repart d'une page propre.
   if (views.lobby && !views.lobby.classList.contains('active')) {
     window.location.reload();
@@ -1505,10 +1593,13 @@ socket.on('room_expired', () => {
   showHostAnnouncement('Nouveau code de salon après une longue inactivité');
 });
 
-socket.on('room_created', (data) => {
+// Informations du salon : à son ouverture, ou quand l'écran hôte le reprend.
+function showRoom(data) {
   roomCode = data.roomCode;
   currentThemes = data.themes;
-  applyRoomLock(false);
+  saveHostSession(data);
+  setHostConnectionLost(false);
+  applyRoomLock(data.locked);
 
   document.getElementById('display-room-code').textContent = data.roomCode;
   document.getElementById('display-join-url').textContent = data.joinUrl;
@@ -1520,9 +1611,30 @@ socket.on('room_created', (data) => {
   if (data.settings) {
     applyGameModeUI(data.settings);
   }
+}
+
+socket.on('room_created', (data) => {
+  showRoom(data);
   if (bgmEnabled && views.lobby && views.lobby.classList.contains('active')) {
     startLobbyMusic();
   }
+});
+
+socket.on('host_rejoined', (data) => {
+  showRoom(data);
+  selectedThemeId = data.themeId;
+  currentPlayers = data.players;
+  updateLobbyPlayers(data.players, data.teamScores);
+  if (data.status === 'lobby') {
+    hideCountdownOverlay();
+    if (!views.lobby.classList.contains('active')) switchView('lobby');
+    else if (bgmEnabled) startLobbyMusic();
+  } else if (data.status === 'loading' || data.status === 'countdown') {
+    startBtn.disabled = true;
+    startBtn.textContent = 'Lancement en cours...';
+  }
+  // Partie en cours : le serveur renvoie ensuite l'écran de la manche, de la révélation ou de la fin.
+  showHostAnnouncement('Connexion rétablie');
 });
 
 socket.on('settings_updated', (data) => {
@@ -1823,7 +1935,7 @@ socket.on('round_start_host', (data) => {
     audioFadeInterval = null;
   }
 
-  playRoundStartSfx();
+  if (!data.restored) playRoundStartSfx();
   switchView('round');
 
   const skipBtn = document.getElementById('skip-round-btn');
@@ -1886,12 +1998,25 @@ socket.on('round_start_host', (data) => {
   currentPlayers = data.players || [];
   updateAnsweredCount(0, data.players.length);
   renderRoundPlayersList(data.players);
+  if (data.restored) {
+    const answered = data.players.filter(p => p.hasAnswered);
+    updateAnsweredCount(answered.length, data.players.length);
+    answered.forEach(p => markPlayerAnswered(p.id));
+    if (data.allAnswered) showSkipRoundButton();
+  }
 
   currentAudioFallback = data.fallbackPreview || null;
   audioPlayer.pause();
   audioPlayer.volume = parseFloat(volumeSlider.value);
   audioPlayer.src = takePreloadedAudio(data.audioPreview);
   audioPlayer.load();
+  // Reprise après une coupure : la musique repart là où en est la manche.
+  if (data.restored && data.elapsedMs) {
+    audioPlayer.addEventListener('loadedmetadata', () => {
+      const seconds = data.elapsedMs / 1000;
+      if (seconds < audioPlayer.duration - 1) audioPlayer.currentTime = seconds;
+    }, { once: true });
+  }
 
   const playPromise = audioPlayer.play();
   if (playPromise !== undefined) {
@@ -1982,6 +2107,17 @@ function renderTeamScoreBar(teamScores) {
   `).join('<div class="team-vs-pill">VS</div>');
 }
 
+function markPlayerAnswered(playerId) {
+  const playerChip = document.getElementById(`round-player-${playerId}`);
+  if (!playerChip) return;
+  playerChip.style.opacity = '1';
+  playerChip.style.borderColor = 'rgba(48, 209, 88, 0.6)';
+  playerChip.style.background = 'rgba(48, 209, 88, 0.12)';
+  playerChip.style.boxShadow = '0 0 16px rgba(48, 209, 88, 0.25)';
+  const check = playerChip.querySelector('.answer-check');
+  if (check) check.style.display = 'inline';
+}
+
 socket.on('player_answered', (data) => {
   playPlayerAnswerSfx();
   updateAnsweredCount(data.answeredCount, data.totalPlayers);
@@ -1990,15 +2126,7 @@ socket.on('player_answered', (data) => {
     renderTeamScoreBar(data.teamScores);
   }
 
-  const playerChip = document.getElementById(`round-player-${data.playerId}`);
-  if (playerChip) {
-    playerChip.style.opacity = '1';
-    playerChip.style.borderColor = 'rgba(48, 209, 88, 0.6)';
-    playerChip.style.background = 'rgba(48, 209, 88, 0.12)';
-    playerChip.style.boxShadow = '0 0 16px rgba(48, 209, 88, 0.25)';
-    const check = playerChip.querySelector('.answer-check');
-    if (check) check.style.display = 'inline';
-  }
+  markPlayerAnswered(data.playerId);
 
   if (data.allAnswered) {
     showSkipRoundButton();
@@ -2142,7 +2270,8 @@ socket.on('round_ended_host', (data) => {
   if (roundTimerInterval) clearInterval(roundTimerInterval);
   stopHostEqualizer();
   hideAudioPrompt();
-  playRevealSfx();
+  if (!data.restored) playRevealSfx();
+  if (data.gameMode) selectedGameMode = data.gameMode;
   const skipBtn = document.getElementById('skip-round-btn');
   if (skipBtn) skipBtn.style.display = 'none';
 
@@ -2351,8 +2480,10 @@ socket.on('game_over_host', (data) => {
   hideAudioPrompt();
 
   switchView('gameover');
-  playPodiumFanfareSfx();
-  launchConfetti();
+  if (!data.restored) {
+    playPodiumFanfareSfx();
+    launchConfetti();
+  }
 
   const p1icon = document.getElementById('podium-icon-1');
   if (p1icon && typeof renderIcon === 'function') p1icon.innerHTML = renderIcon('trophy', { size: 28 });

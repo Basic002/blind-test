@@ -488,9 +488,11 @@ io.on('connection', (socket) => {
 
       const joinUrl = joinUrlFor(room.code);
       const qrDataUrl = await makeQrCode(joinUrl);
+      room.qrDataUrl = qrDataUrl;
 
       socket.emit('room_created', {
         roomCode: room.code,
+        hostToken: room.hostToken,
         joinUrl,
         qrDataUrl,
         settings: room.settings,
@@ -500,6 +502,34 @@ io.on('connection', (socket) => {
       });
     } catch (err) {
       socket.emit('error_message', { message: err.message });
+    }
+  });
+
+  // Écran hôte de retour après une coupure ou un rechargement de la page.
+  on('rejoin_host', (payload) => {
+    const failKey = `rejoin:${rateIp()}`;
+    try {
+      if (rejoinFailLimiter.isBlocked(failKey)) throw new Error(rejoinFailLimiter.message);
+      const { roomCode, hostToken } = payload || {};
+      const room = roomManager.rejoinHost(roomCode, socket.id, hostToken);
+      socket.join(room.code);
+      socket.emit('host_rejoined', {
+        roomCode: room.code,
+        hostToken: room.hostToken,
+        joinUrl: joinUrlFor(room.code),
+        qrDataUrl: room.qrDataUrl,
+        settings: room.settings,
+        themeId: room.themeId,
+        themes: THEMES,
+        status: room.status,
+        locked: Boolean(room.locked),
+        players: roomManager.getPlayersList(room),
+        teamScores: roomManager.getTeamScores(room)
+      });
+      roomManager.restoreHostView(room);
+    } catch (err) {
+      rejoinFailLimiter.isAllowed(failKey);
+      socket.emit('rejoin_host_failed', { message: err.message });
     }
   });
 
@@ -872,8 +902,8 @@ io.on('connection', (socket) => {
     }
   });
 
-  on('disconnect', () => {
-    roomManager.removeSocket(socket.id);
+  on('disconnect', (reason) => {
+    roomManager.removeSocket(socket.id, reason);
   });
 });
 
