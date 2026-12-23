@@ -73,8 +73,8 @@ const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
   "worker-src 'self' blob:",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
   // Pochettes : uniquement depuis Deezer.
   "img-src 'self' data: blob: https://*.dzcdn.net",
   "media-src 'self' data: blob: https://*.dzcdn.net",

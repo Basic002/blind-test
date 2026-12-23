@@ -141,6 +141,7 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
 
 1. **Données Personnelles Minimales (RGPD)** :
    - Aucun nom, prénom, email, numéro de téléphone ou coordonnée n'est collecté.
+   - Police d'écriture servie par Melovix : aucune requête vers Google.
    - Aucun traceur publicitaire ou outil analytique tiers (pas de Google Analytics, Meta Pixel, etc.).
    - Restent un pseudo, un avatar ou un selfie facultatif, les statistiques de jeu et, en mémoire seulement, l'adresse IP (limites anti-abus) : le détail est dans la page de confidentialité.
    - Les adresses IP ne sont jamais persistées sur disque.
@@ -216,6 +217,7 @@ blind-test/
 │   ├── logo.svg               # Logo vectoriel Melovix
 │   ├── css/
 │   │   └── style.css          # Design sombre néon moderne, responsive et composants UI
+│   ├── fonts/                 # Police Outfit et sa licence (OFL), sans passer par Google
 │   ├── sounds/                # 10 bruitages mèmes MP3 pour la boîte à sons
 │   ├── js/
 │   │   ├── host.js            # Logique écran TV/PC (audio, timers, boîte à sons, podium)

@@ -45,6 +45,21 @@ async function run() {
   const clientCode = ['host', 'player', 'hostless', 'recap'].map(f => fs.readFileSync(path.join(__dirname, `../public/js/${f}.js`), 'utf8')).join();
   assert(!/unsplash/.test(clientCode), 'Aucune image chargée depuis un service non annoncé');
 
+  // Polices servies par Melovix : le navigateur des joueurs ne contacte pas Google.
+  const css = await (await fetch(`${base}/css/style.css`)).text();
+  const fontUrls = [...css.matchAll(/url\('\.\.(\/fonts\/[^']+)'\)/g)].map(m => m[1]);
+  assert(fontUrls.length === 2, 'La feuille de style déclare les deux fichiers de police');
+  for (const url of fontUrls) {
+    const res = await fetch(`${base}${url}`);
+    const head = Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString();
+    assert(res.status === 200 && head === 'wOF2' && res.headers.get('content-type') === 'font/woff2', `${url} est une vraie police`);
+  }
+  const home = await fetch(`${base}/`);
+  const served = [css, home.headers.get('content-security-policy'), await home.text(),
+    ...['host.html', 'legal.html'].map(f => fs.readFileSync(path.join(__dirname, '../public', f), 'utf8'))].join();
+  assert(!/googleapis|gstatic|@import/.test(served), 'Aucune police chargée depuis Google');
+  console.log('✅ Police servie localement, aucune requête vers Google');
+
   for (const page of ['index.html', 'host.html']) {
     const html = fs.readFileSync(path.join(__dirname, '../public', page), 'utf8');
     assert(html.includes('href="/legal.html'), `${page} doit renvoyer vers la page de confidentialité`);
