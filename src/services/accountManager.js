@@ -38,6 +38,9 @@ const MAX_FRIENDS = 50;
 const INACTIVE_ACCOUNT_MS = 2 * 365 * 24 * 60 * 60 * 1000;
 // Nombre total de comptes : tout est gardé en mémoire et réécrit à chaque sauvegarde.
 const MAX_ACCOUNTS = 20000;
+// Photos de tous les comptes réunis : elles sont réécrites avec le fichier à chaque sauvegarde,
+// sans plafond elles finiraient par figer le serveur puis par rendre toute sauvegarde impossible.
+const MAX_ACCOUNT_PHOTOS_BYTES = 32 * 1024 * 1024;
 const SAVE_RETRY_DELAY_MS = 5000;
 const HOUSEKEEPING_MS = 10 * 60 * 1000;
 
@@ -54,6 +57,8 @@ function generateRecoveryCode() {
 function normalizeRecoveryCode(code) {
   return typeof code === 'string' ? code.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
 }
+
+const photoSize = avatar => (typeof avatar === 'string' && avatar.startsWith('data:') ? avatar.length : 0);
 
 function cleanUsername(username) {
   if (typeof username !== 'string') {
@@ -141,10 +146,11 @@ class AccountManager {
   }
 
   purgeInactiveAccounts(now = Date.now()) {
-    for (const user of [...this.accounts.values()]) {
+    const inactive = [...this.accounts.values()].filter(user => {
       const lastSeen = user.lastLoginAt || user.createdAt;
-      if (lastSeen && now - lastSeen > INACTIVE_ACCOUNT_MS) this.removeAccount(user);
-    }
+      return lastSeen && now - lastSeen > INACTIVE_ACCOUNT_MS;
+    });
+    if (inactive.length > 0) this.removeAccounts(inactive);
   }
 
   // Opérations sensibles d'un même compte exécutées l'une après l'autre : deux demandes
@@ -295,7 +301,7 @@ class AccountManager {
       this.saveTimer = null;
     }
     // Une écriture en cours n'est pas encore sur le disque : on réécrit tout par sécurité.
-    if (!this.dirty && !this.writing) return;
+    if (!this.dirty && !this.writing) return true;
     const tmpFile = this.nextTmpFile();
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -303,10 +309,12 @@ class AccountManager {
       fs.renameSync(tmpFile, ACCOUNTS_FILE);
       this.dirty = false;
       this.flushCount += 1;
+      return true;
     } catch (err) {
       console.error('Erreur sauvegarde comptes:', err);
       try { fs.unlinkSync(tmpFile); } catch (e) {}
       this.saveStorage(SAVE_RETRY_DELAY_MS);
+      return false;
     }
   }
 
@@ -387,7 +395,9 @@ class AccountManager {
     const name = cleanUsername(username);
     validateNewPassword(password, name);
 
-    const cleanAvatar = sanitizeAvatar(avatar);
+    // Pas de photo à l'inscription : elle s'ajoute ensuite, une fois connecté, avec les limites
+    // prévues pour les photos.
+    const cleanAvatar = photoSize(avatar) > 0 ? 'fox' : sanitizeAvatar(avatar);
 
     const lower = name.toLowerCase();
     if (this.usernameIndex.has(lower)) {
@@ -644,6 +654,14 @@ class AccountManager {
       this.usernameIndex.set(name.toLowerCase(), userId);
       this.clearLoginFailures(previous);
       user.username = name;
+      // Ceux qui suivaient l'ancien pseudo sans être suivis en retour ne doivent pas apprendre
+      // le nouveau : ils perdent ce contact.
+      const mutual = new Set(user.friends || []);
+      for (const other of this.accounts.values()) {
+        if (!mutual.has(other.id) && Array.isArray(other.friends) && other.friends.includes(userId)) {
+          other.friends = other.friends.filter(id => id !== userId);
+        }
+      }
       this.saveStorage();
       return this.sanitizeUser(user);
     });
@@ -704,32 +722,35 @@ class AccountManager {
 
   // Suppression définitive (droit à l'effacement, RGPD) : compte, sessions, photo,
   // statistiques, et présence dans les listes d'amis des autres joueurs.
+  // Renvoie false si le compte est bien retiré, mais que l'écriture sur le disque a échoué
+  // (nouvel essai automatique) : le joueur doit alors en être averti.
   async deleteAccount(userId, password) {
     return this.withAccountLock(userId, async () => {
       const user = this.accounts.get(userId);
       if (!user) throw new Error('Compte introuvable.');
       await this.checkPasswordForAction(user, password);
-      return this.removeAccount(user);
+      return this.removeAccounts([user]);
     });
   }
 
-  removeAccount(user) {
-    const userId = user.id;
-    for (const sess of user.sessions || []) this.sessions.delete(sess.hash);
-    this.accounts.delete(userId);
-    this.usernameIndex.delete(user.username.toLowerCase());
+  removeAccounts(users) {
+    const removed = new Set(users.map(user => user.id));
+    for (const user of users) {
+      for (const sess of user.sessions || []) this.sessions.delete(sess.hash);
+      this.accounts.delete(user.id);
+      this.usernameIndex.delete(user.username.toLowerCase());
+      this.clearLoginFailures(user.username.toLowerCase());
+      this.loginFailures.delete(`action:${user.id}`);
+    }
     for (const other of this.accounts.values()) {
-      if (Array.isArray(other.friends) && other.friends.includes(userId)) {
-        other.friends = other.friends.filter(id => id !== userId);
+      if (Array.isArray(other.friends) && other.friends.some(id => removed.has(id))) {
+        other.friends = other.friends.filter(id => !removed.has(id));
       }
     }
-    this.clearLoginFailures(user.username.toLowerCase());
-    this.loginFailures.delete(`action:${userId}`);
-    // Écrit tout de suite sur le disque : un arrêt du serveur juste après ne fait pas
-    // réapparaître le compte.
+    // Écrit tout de suite sur le disque, en une seule fois : un arrêt du serveur juste après ne
+    // fait pas réapparaître le compte.
     this.saveStorage();
-    this.flushStorageSync();
-    return true;
+    return this.flushStorageSync();
   }
 
   // Profil montré aux autres joueurs du salon : sans identifiant de compte ni réglages de sécurité.
@@ -785,6 +806,14 @@ class AccountManager {
     const user = this.accounts.get(userId);
     if (!user) return null;
     const cleanAvatar = sanitizeAvatar(newAvatar);
+    const size = photoSize(cleanAvatar);
+    if (size > photoSize(user.avatar)) {
+      let total = size - photoSize(user.avatar);
+      for (const u of this.accounts.values()) total += photoSize(u.avatar);
+      if (total > MAX_ACCOUNT_PHOTOS_BYTES) {
+        throw new Error('Il n\'y a plus de place pour de nouvelles photos de profil sur ce serveur : choisis une icône.');
+      }
+    }
     user.avatar = cleanAvatar;
     this.saveStorage();
     return this.sanitizeUser(user);

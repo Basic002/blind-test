@@ -287,6 +287,10 @@ function updateAccountAvatar(newAvatar) {
           'Authorization': `Bearer ${authToken}`
         },
         body: JSON.stringify({ avatar: newAvatar })
+      }).then(async res => {
+        if (res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        showToast('lock', 'Avatar non enregistré', data.error || 'Réessaie dans un instant.');
       }).catch(() => {});
     }
   }
@@ -1077,6 +1081,8 @@ const btnAuthSubmit = document.getElementById('btn-auth-submit');
 // Nouveau compte : le code de secours n'est affiché qu'une fois (voir account.js).
 function showNewRecoveryCode(data) {
   if (data && data.recoveryCode && window.melovixAccount) window.melovixAccount.showRecoveryCode(data.recoveryCode);
+  // Selfie choisi pendant l'inscription : envoyé maintenant que le compte est connecté.
+  if (data && data.recoveryCode && authSelectedAvatar.startsWith('data:')) updateAccountAvatar(authSelectedAvatar);
 }
 
 async function handleAuthSubmit() {
@@ -1111,10 +1117,12 @@ async function handleAuthSubmit() {
   }
 
   const showInLeaderboard = document.getElementById('auth-show-leaderboard').checked;
+  // La photo est envoyée juste après la création du compte (voir showNewRecoveryCode).
+  const registerAvatar = authSelectedAvatar.startsWith('data:') ? 'fox' : authSelectedAvatar;
   try {
     const endpoint = authFormMode === 'register' ? '/api/auth/register' : '/api/auth/login';
     const payload = authFormMode === 'register'
-      ? { username, password, avatar: authSelectedAvatar, showInLeaderboard }
+      ? { username, password, avatar: registerAvatar, showInLeaderboard }
       : { username, password };
 
     const controller = new AbortController();
@@ -1146,7 +1154,7 @@ async function handleAuthSubmit() {
   } catch (err) {
     if (!err.fromServer && socket && socket.connected) {
       if (authFormMode === 'register') {
-        socket.emit('auth_register', { username, password, avatar: authSelectedAvatar, showInLeaderboard });
+        socket.emit('auth_register', { username, password, avatar: registerAvatar, showInLeaderboard });
       } else {
         socket.emit('auth_login', { username, password });
       }

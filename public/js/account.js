@@ -220,14 +220,15 @@
     } else if (btn.id === 'account-submit-delete') {
       withButton(btn, async () => {
         if (val('#account-delete-confirm').trim().toUpperCase() !== 'SUPPRIMER') throw new Error('Écris SUPPRIMER pour confirmer.');
-        await post('/api/auth/delete-account', { password: val('#account-delete-pw') });
+        const { saved } = await post('/api/auth/delete-account', { password: val('#account-delete-pw') });
         localStorage.removeItem('blindtest_token');
         authToken = null;
         applyUserState(null);
         forgetLocalSelfie();
         closePanel();
         if (typeof closeProfileModal === 'function') closeProfileModal();
-        showToast('wave', 'Compte supprimé', 'Toutes tes données ont été effacées.');
+        if (saved === false) showToast('lock', 'Compte supprimé, à vérifier', 'Le disque du serveur n\'a pas répondu : préviens l\'hôte.');
+        else showToast('wave', 'Compte supprimé', 'Toutes tes données ont été effacées.');
       });
     }
   });

@@ -156,7 +156,7 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
 2. **Cryptographie & Mots de Passe** :
    - Mots de passe salés individuellement avec un sel cryptographique aléatoire de 128 bits.
    - Hachage **scrypt** (coûteux en mémoire, calculé sans bloquer le serveur). Les anciens condensats PBKDF2 sont migrés automatiquement à la connexion suivante.
-   - Comparaisons en temps constant, y compris pour un pseudo inconnu (pas d'énumération des comptes).
+   - Comparaisons en temps constant, y compris pour un pseudo inconnu (la connexion ne révèle pas si un compte existe ; l'inscription et l'ajout d'ami le disent forcément).
    - Jetons de session stockés uniquement sous forme de condensat SHA-256, valables 30 jours, 5 appareils maximum par compte.
    - Les condensats de mot de passe, sels et jetons de session ne sont jamais exposés aux clients.
    - Rejoindre un salon avec son compte exige le jeton de session : impossible de se faire passer pour un autre joueur.
@@ -167,13 +167,13 @@ Le projet intègre des normes de sécurité et de confidentialité rigoureuses :
    - Opérations sensibles d'un même compte exécutées l'une après l'autre : deux demandes simultanées ne laissent jamais un compte à moitié modifié.
 4. **Protections Anti-Abus & Robustesse** :
    - **Rate Limiting** : Limiteur de débit à fenêtre glissante sur l'authentification (un seul compteur HTTP + Socket.IO par IP), plus un verrouillage par compte et par adresse après 10 échecs en 15 minutes (100 toutes adresses confondues) : un tiers ne peut bloquer ni la réinitialisation par code de secours ni la suppression d'un compte. Seule une attaque menée depuis au moins 10 adresses différentes peut suspendre la connexion par mot de passe, pour 15 minutes. En IPv6, les limites s'appliquent au bloc /64. Mots de passe de 8 caractères minimum, les plus courants refusés. La déconnexion révoque la session côté serveur (`POST /api/auth/logout`).
-   - **Protection DoS** : Limite stricte de taille des requêtes JSON (10 ko, 200 ko pour l'envoi d'avatar) et des messages Socket.IO (256 ko). Un message Socket.IO mal formé ou une coupure de Deezer en plein extrait ne peut pas arrêter le serveur. Débit limité à 25 messages par seconde et par appareil (déconnexion si l'appareil insiste), 200 connexions par adresse. Requêtes vers Deezer regroupées, 8 en parallèle au plus, avec délai maximal ; lancements de partie espacés. Photos plafonnées à 64 Mo en mémoire. Création de salons limitée (20 par appareil toutes les 10 minutes, 5 ouverts en même temps par adresse, 1 000 au total, un seul par écran, fermeture des salons vides après une heure), 40 joueurs par salon et 30 arrivées par minute et par adresse, photos des joueurs envoyées par lien (`/api/avatar/<empreinte>`, téléchargées une fois) au lieu d'être recopiées dans chaque liste, codes de salon à 5 caractères (plus de 33 millions de combinaisons) et essais erronés limités, changements d'avatar et d'équipe limités en fréquence, caches bornés.
+   - **Protection DoS** : Limite stricte de taille des requêtes JSON (10 ko, 200 ko pour l'envoi d'avatar) et des messages Socket.IO (256 ko). Un message Socket.IO mal formé ou une coupure de Deezer en plein extrait ne peut pas arrêter le serveur. Débit limité à 25 messages par seconde et par appareil (déconnexion si l'appareil insiste), 200 connexions par adresse. Requêtes vers Deezer regroupées, 8 en parallèle au plus, avec délai maximal ; lancements de partie espacés. Photos plafonnées à 64 Mo en mémoire et à 32 Mo pour l'ensemble des comptes. Création de salons limitée (20 par appareil toutes les 10 minutes, 5 ouverts en même temps par adresse, 1 000 au total, un seul par écran, fermeture des salons vides après une heure), 40 joueurs par salon et 30 arrivées par minute et par adresse, photos des joueurs envoyées par lien (`/api/avatar/<empreinte>`, téléchargées une fois) au lieu d'être recopiées dans chaque liste, codes de salon à 5 caractères (plus de 33 millions de combinaisons) et essais erronés limités, changements d'avatar et d'équipe limités en fréquence, caches bornés.
    - **Anti-triche** : propositions aux identifiants aléatoires et extraits servis par un lien opaque (`/api/audio/<jeton>`) : rien dans les données d'une manche ne trahit la bonne réponse. Points, vies et XP ne changent qu'à la révélation. Un compte n'occupe qu'une place par salon, et une victoire demande d'avoir répondu à au moins un tiers des manches face à un adversaire qui en a fait autant. Limite connue : une personne qui joue avec deux appareils peut toujours se laisser gagner, et en mode sans écran l'extrait suivant est préchargé pendant la révélation.
-   - **Même origine uniquement** : aucune politique CORS ouverte, l'API n'est utilisable que depuis le site lui-même.
+   - **Même origine uniquement** : aucune politique CORS ouverte, et les connexions Socket.IO venant de la page d'un autre site sont refusées. Derrière un proxy qui modifie l'en-tête `Host`, renseigne `PUBLIC_URL`.
    - **Derrière un proxy** : l'IP réelle n'est lue dans `X-Forwarded-For` (dernière adresse, ajoutée par le proxy) que si `TRUST_PROXY` est activé (sinon un joueur pourrait contourner le limiteur de débit).
    - **Protection XSS & Injections** : Validation regex stricte des pseudonymes (2 à 16 caractères), échappement HTML systématique sur toutes les vues, avatars limités aux icônes du jeu et aux photos JPEG/PNG/WebP encodées (aucun lien externe).
    - **En-têtes HTTP sécurisés** : `Content-Security-Policy` (aucun script en ligne ni CDN : les confettis sont servis localement ; images, sons et polices limités à ce serveur), `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Permissions-Policy`, HSTS en HTTPS.
-   - **Confidentialité** : les selfies n'apparaissent pas dans le classement global public (seulement pour soi et ses amis mutuels). Les identifiants de compte ne sont jamais envoyés aux autres joueurs : le profil d'un joueur ne se consulte que depuis son salon, le temps de la partie.
+   - **Confidentialité** : les selfies n'apparaissent pas dans le classement global public (seulement pour soi et ses amis mutuels). Les identifiants de compte ne sont jamais envoyés aux joueurs du salon ni dans le classement (seulement à ceux qui t'ont ajouté en ami, pour gérer leur liste, et ils ne donnent accès à rien) : le profil d'un joueur ne se consulte que depuis son salon, le temps de la partie.
 
 ---
 
@@ -232,6 +232,7 @@ blind-test/
 │   │   ├── icons.js           # Bibliothèque d'icônes et avatars SVG
 │   │   ├── score-chart.js     # Graphique d'évolution des scores
 │   │   ├── recap.js           # Récapitulatif des morceaux de fin de partie
+│   │   ├── device.js          # Onglets du jeu : effacement demandé depuis la page légale
 │   │   ├── legal.js           # Page légale : effacer les données de l'appareil
 │   │   ├── leaderboard.js     # Fenêtre du classement global
 │   │   ├── a11y.js            # Accessibilité clavier des éléments cliquables
@@ -265,6 +266,7 @@ blind-test/
     ├── test-account-security.js # Mot de passe oublié, changement de mot de passe, suppression du compte
     ├── test-profile-privacy.js  # Profils visibles seulement dans le salon
     ├── test-account-export.js # Télécharger mes données : contenu complet, aucun secret
+    ├── test-audit-4.js        # Photos plafonnées, purge groupée, reprise de l'hôte, autres sites
     ├── test-rgpd.js           # RGPD : accords, rectification, conservation, aucun tiers contacté
     ├── test-account-races.js  # Demandes simultanées sur un compte, sauvegardes, entretien
     ├── test-audio-relay.js    # Extraits : coupure de Deezer, connexions libérées

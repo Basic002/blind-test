@@ -14,7 +14,7 @@ const RoomManager = require('./services/roomManager');
 const accountManager = require('./services/accountManager');
 const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter, exportLimiter, audioLimiter, imageLimiter, photoLimiter, rejoinFailLimiter, startLimiter } = require('./middleware/rateLimiter');
 const { getPhoto } = require('./utils/avatarStore');
-const { getImage, imageLink } = require('./services/imageRelay');
+const { getImage, imageLink, isDeezerFile } = require('./services/imageRelay');
 const { getFreshTrackPreview, searchPlaylists } = require('./services/deezerService');
 const { getClientIp, rateLimitKey, TRUST_PROXY } = require('./utils/clientIp');
 
@@ -24,7 +24,29 @@ app.set('trust proxy', TRUST_PROXY ? 1 : false);
 const server = http.createServer(app);
 // Pas d'en-têtes CORS : l'écran hôte et les manettes sont servis par ce même serveur.
 // Messages limités à 256 Ko (un selfie fait au plus 150 Ko) au lieu de 1 Mo par défaut.
-const io = new Server(server, { maxHttpBufferSize: 256 * 1024 });
+const io = new Server(server, {
+  maxHttpBufferSize: 256 * 1024,
+  allowRequest: (req, callback) => callback(null, isSameSite(req.headers))
+});
+
+// L'absence de CORS ne protège pas les WebSockets : sans ce contrôle, n'importe quelle page web
+// pourrait ouvrir des salons depuis le navigateur de ses visiteurs. Un client sans en-tête Origin
+// n'est pas une page web.
+let foreignOriginWarned = false;
+function isSameSite(headers) {
+  const { origin } = headers;
+  if (!origin) return true;
+  let host;
+  try { host = new URL(origin).host; } catch (err) { return false; }
+  const allowed = [headers.host, PUBLIC_URL && new URL(PUBLIC_URL).host];
+  if (TRUST_PROXY) allowed.push(headers['x-forwarded-host']);
+  if (allowed.includes(host)) return true;
+  if (!foreignOriginWarned) {
+    foreignOriginWarned = true;
+    console.warn('Connexion au jeu refusée depuis une autre adresse. Si c\'est la tienne (proxy, tunnel...), indique-la dans PUBLIC_URL.');
+  }
+  return false;
+}
 
 const PORT = process.env.PORT || 3000;
 // Interface d'écoute : tout le réseau par défaut (les téléphones doivent joindre le serveur).
@@ -231,12 +253,12 @@ app.post('/api/auth/delete-account', accountActionLimiter.middleware('account'),
   const user = getAuthUser(req);
   if (!user) return res.status(401).json({ error: 'Non authentifié' });
   try {
-    await accountManager.deleteAccount(user.id, (req.body || {}).password);
+    const saved = await accountManager.deleteAccount(user.id, (req.body || {}).password);
     // Le joueur peut finir la partie en cours, mais comme invité : plus rien n'est enregistré.
     roomManager.forgetAccount(user.id);
     // Le classement en cache ne doit plus afficher le compte.
     leaderboardCache.clear();
-    res.json({ ok: true });
+    res.json({ ok: true, saved });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -360,7 +382,7 @@ app.get('/api/audio/:token', audioLimiter.middleware('audio'), async (req, res) 
       return res.status(404).send('Extrait introuvable');
     }
     const previewUrl = await getFreshTrackPreview(trackId);
-    if (!previewUrl) {
+    if (!isDeezerFile(previewUrl)) {
       return res.status(404).send('Extrait introuvable');
     }
 
@@ -369,7 +391,7 @@ app.get('/api/audio/:token', audioLimiter.middleware('audio'), async (req, res) 
       headers.Range = req.headers.range;
     }
 
-    const upstream = await fetch(previewUrl, { headers, signal: controller.signal });
+    const upstream = await fetch(previewUrl, { headers, signal: controller.signal, redirect: 'error' });
     clearTimeout(timer);
     timer = setTimeout(() => controller.abort(), AUDIO_TOTAL_TIMEOUT_MS);
     if (!upstream.ok && upstream.status !== 206) {
@@ -379,8 +401,8 @@ app.get('/api/audio/:token', audioLimiter.middleware('audio'), async (req, res) 
     }
 
     res.status(upstream.status);
-    const contentType = upstream.headers.get('content-type') || 'audio/mpeg';
-    res.setHeader('Content-Type', contentType);
+    const contentType = upstream.headers.get('content-type') || '';
+    res.setHeader('Content-Type', contentType.startsWith('audio/') ? contentType : 'audio/mpeg');
     const contentLength = upstream.headers.get('content-length');
     if (contentLength) res.setHeader('Content-Length', contentLength);
     const contentRange = upstream.headers.get('content-range');
@@ -566,10 +588,10 @@ io.on('connection', (socket) => {
   });
 
   // Écran hôte de retour après une coupure ou un rechargement de la page.
+  // Pas de limite par adresse : le secret (128 bits) ne se devine pas, et un joueur qui partage
+  // l'adresse de l'hôte pourrait sinon épuiser la limite pour l'empêcher de revenir.
   on('rejoin_host', (payload) => {
-    const failKey = `rejoin:${rateIp()}`;
     try {
-      if (rejoinFailLimiter.isBlocked(failKey)) throw new Error(rejoinFailLimiter.message);
       const { roomCode, hostToken } = payload || {};
       const room = roomManager.rejoinHost(roomCode, socket.id, hostToken);
       socket.join(room.code);
@@ -588,7 +610,6 @@ io.on('connection', (socket) => {
       });
       roomManager.restoreHostView(room);
     } catch (err) {
-      rejoinFailLimiter.isAllowed(failKey);
       socket.emit('rejoin_host_failed', { message: err.message });
     }
   });

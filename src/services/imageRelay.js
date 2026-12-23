@@ -4,7 +4,9 @@ const crypto = require('crypto');
 // l'adresse IP n'est donc transmise à personne. Les appareils reçoivent un lien opaque
 // (/api/image/<empreinte>) : seules les images que le serveur a lui-même proposées sont servies,
 // ce n'est pas un relais ouvert.
-const DEEZER_IMAGE = /^https:\/\/[a-z0-9-]+\.dzcdn\.net\//;
+// Serveurs de fichiers de Deezer : seules adresses que les relais (images et extraits) contactent.
+const DEEZER_CDN = /^https:\/\/[a-z0-9-]+\.dzcdn\.net\//;
+const isDeezerFile = url => typeof url === 'string' && DEEZER_CDN.test(url);
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_LINKS = 5000;
@@ -19,7 +21,7 @@ let cachedBytes = 0;
 
 // Lien à envoyer aux appareils pour une image de Deezer (null si l'adresse n'en est pas une).
 function imageLink(url) {
-  if (typeof url !== 'string' || !DEEZER_IMAGE.test(url)) return null;
+  if (!isDeezerFile(url)) return null;
   const id = crypto.createHash('sha256').update(url).digest('hex').slice(0, 32);
   // Remis en fin de Map : les liens les plus anciens sont oubliés en premier.
   links.delete(id);
@@ -74,4 +76,4 @@ async function getImage(id) {
   return pending;
 }
 
-module.exports = { imageLink, getImage };
+module.exports = { imageLink, getImage, isDeezerFile };

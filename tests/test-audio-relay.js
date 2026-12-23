@@ -34,14 +34,16 @@ const cdn = http.createServer((req, res) => {
 async function run() {
   console.log('--- TEST : RELAIS AUDIO ---');
   await new Promise(r => cdn.listen(0, '127.0.0.1', r));
-  const cdnUrl = `http://127.0.0.1:${cdn.address().port}/extrait.mp3`;
+  // Adresse telle que Deezer la donne, servie ici par le faux serveur local.
+  const cdnUrl = 'https://cdnt-preview.dzcdn.net/extrait.mp3';
+  const localUrl = `http://127.0.0.1:${cdn.address().port}/extrait.mp3`;
   const realFetch = global.fetch;
   global.fetch = (url, options) => {
     if (String(url).startsWith('https://api.deezer.com/')) {
       trackCalls++;
       return wait(100).then(() => new Response(JSON.stringify({ preview: cdnUrl }), { status: 200 }));
     }
-    return realFetch(url, options);
+    return realFetch(url === cdnUrl ? localUrl : url, options);
   };
 
   const PORT = process.env.PORT || 3000;
