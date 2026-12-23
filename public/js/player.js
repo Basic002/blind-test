@@ -1107,9 +1107,13 @@ async function handleAuthSubmit() {
     });
     clearTimeout(timeoutId);
 
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok || data.error) {
-      throw new Error(data.error || 'Erreur lors de l\'authentification.');
+      // Refus du serveur (mauvais mot de passe...) : il a répondu, inutile de recommencer
+      // par Socket.IO, l'essai serait compté deux fois.
+      const refusal = new Error(data.error || 'Erreur lors de l\'authentification.');
+      refusal.fromServer = true;
+      throw refusal;
     }
 
     localStorage.setItem('blindtest_token', data.token);
@@ -1119,7 +1123,7 @@ async function handleAuthSubmit() {
     vibrate(60);
     showNewRecoveryCode(data);
   } catch (err) {
-    if (socket && socket.connected) {
+    if (!err.fromServer && socket && socket.connected) {
       if (authFormMode === 'register') {
         socket.emit('auth_register', { username, password, avatar: authSelectedAvatar });
       } else {

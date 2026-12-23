@@ -2,7 +2,15 @@
 // On ne s'y fie que si le serveur tourne derrière un proxy de confiance (TRUST_PROXY=1).
 const TRUST_PROXY = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
 
+let proxyWarningShown = false;
+
 function getClientIp(headers, remoteAddress) {
+  // Derrière un proxy sans TRUST_PROXY, tous les joueurs ont l'adresse du proxy et partagent les
+  // mêmes limites : on prévient une fois, sans pour autant croire l'en-tête.
+  if (!TRUST_PROXY && !proxyWarningShown && headers && headers['x-forwarded-for']) {
+    proxyWarningShown = true;
+    console.warn('En-tête X-Forwarded-For reçu alors que TRUST_PROXY n\'est pas activé. Si le serveur est derrière un proxy (nginx, tunnel...), lance-le avec TRUST_PROXY=1 : sinon tous les joueurs partagent les mêmes limites.');
+  }
   if (TRUST_PROXY && headers) {
     const forwarded = headers['x-forwarded-for'];
     if (typeof forwarded === 'string' && forwarded.trim()) {

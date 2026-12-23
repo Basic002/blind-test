@@ -44,6 +44,8 @@ async function run() {
         if (payload === undefined) socket.emit(event);
         else socket.emit(event, payload);
       }
+      // Sous la limite de débit par appareil : chaque message doit atteindre son gestionnaire.
+      await wait(250);
     }
   }
   await wait(800);

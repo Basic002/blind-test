@@ -266,11 +266,33 @@ class RoomManager {
     if (this.idleSweep.unref) this.idleSweep.unref();
   }
 
-  // Ferme les salons en attente restés vides trop longtemps. L'écran hôte encore ouvert
-  // est prévenu et en recrée un aussitôt (nouveau code).
+  touch(room) {
+    room.lastActivityAt = Date.now();
+  }
+
+  // Un appareil est-il encore réellement connecté à ce salon ?
+  hasLiveSocket(room) {
+    const live = this.io.sockets.sockets;
+    if (room.hostSocketId && live.has(room.hostSocketId)) return true;
+    for (const id of room.players.keys()) if (live.has(id)) return true;
+    return false;
+  }
+
+  // Ferme les salons restés vides trop longtemps. L'écran hôte encore ouvert est prévenu et en
+  // recrée un aussitôt (nouveau code). Ferme aussi les salons où plus aucun appareil n'est
+  // connecté pendant trois passages (filet de sécurité : ils ne doivent jamais s'accumuler).
   sweepIdleRooms(now = Date.now()) {
     for (const room of [...this.rooms.values()]) {
-      if (room.status !== 'lobby' || room.players.size > 0) continue;
+      if (this.hasLiveSocket(room)) {
+        room.emptySweeps = 0;
+      } else {
+        room.emptySweeps = (room.emptySweeps || 0) + 1;
+        if (room.emptySweeps >= 3) {
+          this.destroyRoom(room);
+          continue;
+        }
+      }
+      if (room.players.size > 0) continue;
       if (now - (room.lastActivityAt || 0) < IDLE_LOBBY_MS) continue;
       if (room.hostSocketId) {
         this.io.to(room.hostSocketId).emit('room_expired', { message: 'Salon fermé après une longue inactivité.' });
@@ -477,6 +499,7 @@ class RoomManager {
     if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
     room.players.delete(socketId);
     this.releasePhoto(player.avatar);
+    this.touch(room);
     if (room.hostless && room.players.size === 0) {
       this.destroyRoom(room);
       return;
@@ -597,19 +620,16 @@ class RoomManager {
     room.players.set(socketId, player);
     this.socketToRoom.set(socketId, room.code);
     this.playerOrigins.set(player, { deviceId, ip });
-    room.lastActivityAt = Date.now();
+    this.touch(room);
 
     return { room, player };
   }
 
   rejoinRoom(roomCode, newSocketId, reconnectToken) {
+    // Un seul message pour tous les refus : il ne doit pas révéler quels codes de salon existent.
+    const refused = 'Reconnexion impossible : la session n\'est plus valable.';
     const room = this.getRoom(roomCode);
-    if (!room) {
-      throw new Error('Salon introuvable');
-    }
-    if (!reconnectToken || typeof reconnectToken !== 'string') {
-      throw new Error('Session invalide');
-    }
+    if (!room || !reconnectToken || typeof reconnectToken !== 'string') throw new Error(refused);
 
     let foundOldId = null;
     let foundPlayer = null;
@@ -622,8 +642,12 @@ class RoomManager {
     }
 
     if (!foundPlayer) {
-      throw new Error('Session expirée');
+      throw new Error(refused);
     }
+
+    // Ce socket est peut-être déjà ailleurs (autre salon, ou autre joueur de ce salon) : il en
+    // sort d'abord, sinon il resterait compté à deux endroits et le salon ne se fermerait jamais.
+    if (foundOldId !== newSocketId && this.getRoomBySocket(newSocketId)) this.leaveCurrentRoom(newSocketId);
 
     if (foundPlayer.disconnectTimer) {
       clearTimeout(foundPlayer.disconnectTimer);
@@ -633,7 +657,14 @@ class RoomManager {
     if (foundOldId && foundOldId !== newSocketId) {
       room.players.delete(foundOldId);
       this.socketToRoom.delete(foundOldId);
+      // Même joueur ouvert ailleurs : l'ancien appareil est prévenu et ne reçoit plus rien du salon.
+      const oldSocket = this.io.sockets.sockets.get(foundOldId);
+      if (oldSocket) {
+        oldSocket.leave(room.code);
+        oldSocket.emit('room_closed', { message: 'Ta partie continue dans un autre onglet.' });
+      }
     }
+    this.touch(room);
 
     foundPlayer.id = newSocketId;
     foundPlayer.connected = true;
@@ -712,6 +743,7 @@ class RoomManager {
         room.players.delete(player.id);
         this.socketToRoom.delete(player.id);
         this.releasePhoto(player.avatar);
+        this.touch(room);
 
         // Salon sans écran devenu vide : il est supprimé.
         if (room.hostless && room.players.size === 0) {
@@ -896,7 +928,7 @@ class RoomManager {
         });
       }
     }
-    if (typeof settings.difficulty === 'string' && DIFFICULTIES[settings.difficulty]) {
+    if (typeof settings.difficulty === 'string' && Object.hasOwn(DIFFICULTIES, settings.difficulty)) {
       room.settings.difficulty = settings.difficulty;
     }
     if (settings.survivalLives) {
@@ -951,15 +983,21 @@ class RoomManager {
 
     // Verrou pendant le chargement des morceaux : empêche un double lancement.
     room.status = 'loading';
+    this.touch(room);
+    // Numéro de ce lancement : si l'hôte annule puis relance pendant le chargement, l'ancien
+    // lancement s'arrête au lieu de démarrer une deuxième partie en parallèle.
+    const launchId = (room.launchId || 0) + 1;
+    room.launchId = launchId;
     let tracks;
     try {
       tracks = await getTracksForTheme(room.themeId, room.customPlaylistId);
     } catch (err) {
+      if (room.launchId !== launchId) return;
       if (this.rooms.has(room.code) && room.status === 'loading') room.status = 'lobby';
       throw err;
     }
     // L'hôte a pu quitter ou annuler pendant le chargement.
-    if (!this.rooms.has(room.code) || room.status !== 'loading') return;
+    if (!this.rooms.has(room.code) || room.status !== 'loading' || room.launchId !== launchId) return;
     room.tracksPool = tracks;
 
     // Nombre de manches effectif pour cette partie, sans écraser le réglage de l'hôte.
@@ -1570,6 +1608,7 @@ class RoomManager {
     this.clearRoomTimer(room);
 
     room.status = 'game_over';
+    this.touch(room);
     const finalLeaderboard = this.getPlayersList(room);
     const awards = calculateAwards(room, finalLeaderboard);
     const teamScores = this.getTeamScores(room);
@@ -1693,6 +1732,7 @@ class RoomManager {
     this.clearRoomTimer(room);
     if (room.countdownTimer) clearTimeout(room.countdownTimer);
     room.status = 'lobby';
+    this.touch(room);
     room.currentRoundIndex = 0;
     room.currentRound = null;
     room.gameTracks = [];

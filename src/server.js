@@ -11,7 +11,7 @@ const { ACHIEVEMENTS } = require('./config/achievements');
 const { LEVELS } = require('./config/levels');
 const RoomManager = require('./services/roomManager');
 const accountManager = require('./services/accountManager');
-const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter, audioLimiter, photoLimiter } = require('./middleware/rateLimiter');
+const { authLimiter, registerLimiter, searchLimiter, roomLimiter, joinFailLimiter, joinLimiter, accountActionLimiter, audioLimiter, photoLimiter, rejoinFailLimiter, startLimiter } = require('./middleware/rateLimiter');
 const { getPhoto } = require('./utils/avatarStore');
 const { getFreshTrackPreview, searchPlaylists } = require('./services/deezerService');
 const { getClientIp, rateLimitKey, TRUST_PROXY } = require('./utils/clientIp');
@@ -25,6 +25,9 @@ const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 256 * 1024 });
 
 const PORT = process.env.PORT || 3000;
+// Interface d'écoute : tout le réseau par défaut (les téléphones doivent joindre le serveur).
+// HOST=127.0.0.1 derrière un proxy installé sur la même machine : personne ne le contourne.
+const HOST = process.env.HOST || '0.0.0.0';
 
 function getLocalIp() {
   const nets = os.networkInterfaces();
@@ -401,6 +404,15 @@ function hostlessInfo(room) {
   };
 }
 
+// Débit de messages par appareil : 100 d'avance puis 25 par seconde, bien au-delà d'un usage
+// normal. Le surplus est ignoré, et un appareil qui insiste est déconnecté.
+const MESSAGE_BURST = 100;
+const MESSAGES_PER_SECOND = 25;
+const MAX_DROPPED_MESSAGES = 500;
+// Connexions simultanées par adresse (une soirée entière peut partager la même box).
+const MAX_SOCKETS_PER_ADDRESS = 200;
+const socketsPerAddress = new Map();
+
 io.on('connection', (socket) => {
   // Filet de sécurité : une charge invalide (null, nombre, tableau...) ou une erreur imprévue
   // dans un gestionnaire ne doit jamais arrêter le serveur. Socket.IO appelle les gestionnaires
@@ -408,6 +420,34 @@ io.on('connection', (socket) => {
   const socketIp = () => getClientIp(socket.handshake.headers, socket.handshake.address);
   // Clé des limiteurs : adresse IPv4 ou bloc /64 IPv6.
   const rateIp = () => rateLimitKey(socketIp());
+
+  const addressKey = rateIp();
+  const openSockets = (socketsPerAddress.get(addressKey) || 0) + 1;
+  socketsPerAddress.set(addressKey, openSockets);
+  socket.on('disconnect', () => {
+    const left = (socketsPerAddress.get(addressKey) || 1) - 1;
+    if (left > 0) socketsPerAddress.set(addressKey, left);
+    else socketsPerAddress.delete(addressKey);
+  });
+  if (openSockets > MAX_SOCKETS_PER_ADDRESS) {
+    socket.disconnect(true);
+    return;
+  }
+
+  let messageBudget = MESSAGE_BURST;
+  let budgetAt = Date.now();
+  let dropped = 0;
+  socket.use((packet, next) => {
+    const now = Date.now();
+    messageBudget = Math.min(MESSAGE_BURST, messageBudget + ((now - budgetAt) / 1000) * MESSAGES_PER_SECOND);
+    budgetAt = now;
+    if (messageBudget >= 1) {
+      messageBudget -= 1;
+      return next();
+    }
+    dropped += 1;
+    if (dropped > MAX_DROPPED_MESSAGES) socket.disconnect(true);
+  });
 
   // Anti-rafale par socket pour les actions qui rediffusent la liste complète des joueurs
   // (avec leurs photos) à tout le salon : sans limite, quelques messages par seconde
@@ -646,7 +686,9 @@ io.on('connection', (socket) => {
 
   on('rejoin_room', (payload) => {
     const { roomCode, reconnectToken } = payload || {};
+    const failKey = `rejoin:${rateIp()}`;
     try {
+      if (rejoinFailLimiter.isBlocked(failKey)) throw new Error(rejoinFailLimiter.message);
       const { room, player, roundData } = roomManager.rejoinRoom(roomCode, socket.id, reconnectToken);
       socket.join(room.code);
 
@@ -662,6 +704,7 @@ io.on('connection', (socket) => {
       });
       if (room.hostless) roomManager.broadcastHostlessPlayers(room);
     } catch (err) {
+      rejoinFailLimiter.isAllowed(failKey);
       socket.emit('rejoin_failed', { message: err.message });
     }
   });
@@ -694,6 +737,9 @@ io.on('connection', (socket) => {
     try {
       const room = roomManager.getRoomBySocket(socket.id);
       if (room && roomManager.canControlRoom(room, socket.id) && room.status === 'lobby') {
+        if (tooSoon('start', 2000)) throw new Error('Patiente deux secondes avant de relancer.');
+        const check = startLimiter.isAllowed(`start:${rateIp()}`);
+        if (!check.allowed) throw new Error(check.message);
         socket.emit('game_loading', { message: 'Chargement des extraits musicaux...' });
         await roomManager.startGame(room.code);
       }
@@ -824,7 +870,7 @@ io.on('connection', (socket) => {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, HOST, () => {
   console.log(`\n======================================================`);
   console.log(`[MELOVIX — BLIND TEST MULTIJOUEUR EN TEMPS RÉEL]`);
   console.log(`======================================================`);

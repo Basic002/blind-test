@@ -73,7 +73,8 @@ const DIFFICULTIES = {
 };
 
 function getDifficulty(id) {
-  return DIFFICULTIES[id] || DIFFICULTIES.normal;
+  // Object.hasOwn : « constructor » ou « __proto__ » ne sont pas des difficultés.
+  return Object.hasOwn(DIFFICULTIES, String(id)) ? DIFFICULTIES[id] : DIFFICULTIES.normal;
 }
 
 const sameArtist = (a, b) => Boolean(a.artist && b.artist && a.artist.toLowerCase() === b.artist.toLowerCase());

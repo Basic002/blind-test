@@ -131,11 +131,28 @@ const joinFailLimiter = new SimpleRateLimiter(
   'Trop de codes erronés. Patiente une minute avant de réessayer.'
 );
 
+// Reconnexions refusées : large, car tous les téléphones d'une soirée partagent la même adresse
+// et peuvent se reconnecter ensemble après une coupure.
+const rejoinFailLimiter = new SimpleRateLimiter(
+  60 * 1000,
+  80,
+  'Trop de reconnexions refusées. Patiente une minute.'
+);
+
+// Lancements de partie : chacun peut demander des playlists à Deezer.
+const startLimiter = new SimpleRateLimiter(
+  5 * 60 * 1000,
+  30,
+  'Trop de parties lancées depuis cette adresse. Patiente quelques minutes.'
+);
+
 module.exports = {
   SimpleRateLimiter,
   roomLimiter,
   audioLimiter,
   photoLimiter,
+  rejoinFailLimiter,
+  startLimiter,
   accountActionLimiter,
   joinFailLimiter,
   joinLimiter,

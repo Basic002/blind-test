@@ -1471,8 +1471,36 @@ socket.on('room_lock_changed', (data) => {
   showHostAnnouncement(roomLocked ? 'Salon verrouillé : plus de nouveaux joueurs' : 'Salon ouvert aux nouveaux joueurs');
 });
 
+// Demande refusée par le serveur. Si aucun salon n'est ouvert (serveur complet, trop de salons
+// depuis cette adresse...), on l'explique et on propose de réessayer au lieu de rester sur
+// « Chargement... ».
+socket.on('error_message', async (data) => {
+  const message = (data && data.message) || 'Une erreur est survenue.';
+  if (roomCode) {
+    showHostAnnouncement(message);
+    return;
+  }
+  document.getElementById('display-join-url').textContent = 'Aucun salon ouvert';
+  const retry = await showHostDialog({
+    title: 'Salon impossible à ouvrir',
+    message,
+    confirmText: 'Réessayer',
+    cancelText: 'Fermer'
+  });
+  if (retry) {
+    document.getElementById('display-join-url').textContent = 'Chargement...';
+    socket.emit('create_room');
+  }
+});
+
 // Salon fermé par le serveur après une longue inactivité sans joueur : on en rouvre un.
 socket.on('room_expired', () => {
+  roomCode = null;
+  // Fermé pendant une partie ou sur l'écran de fin : on repart d'une page propre.
+  if (views.lobby && !views.lobby.classList.contains('active')) {
+    window.location.reload();
+    return;
+  }
   socket.emit('create_room');
   showHostAnnouncement('Nouveau code de salon après une longue inactivité');
 });
