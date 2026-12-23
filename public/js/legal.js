@@ -14,16 +14,21 @@ document.querySelectorAll('[data-back-to-game]').forEach(link => {
 
 // Effacer en un geste tout ce que Melovix garde sur cet appareil.
 document.getElementById('legal-clear-device').addEventListener('click', async () => {
-  if (!window.confirm('Effacer ta session, tes préférences et ton selfie gardés sur cet appareil ? Ton compte, si tu en as un, n\'est pas supprimé.')) return;
+  if (!window.confirm('Effacer ta session, tes préférences et ton selfie gardés sur cet appareil ? Les onglets du jeu encore ouverts quitteront leur partie. Ton compte, si tu en as un, n\'est pas supprimé.')) return;
   const token = localStorage.getItem('blindtest_token');
+  let sessionClosed = true;
   if (token) {
     // La session est aussi fermée côté serveur.
-    await fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    sessionClosed = await fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
+      .then(res => res.ok, () => false);
   }
   for (const storage of [localStorage, sessionStorage]) {
     for (const key of Object.keys(storage)) {
       if (/^(blindtest|melovix)_/.test(key)) storage.removeItem(key);
     }
   }
-  document.getElementById('legal-clear-status').textContent = 'C\'est fait : Melovix ne garde plus rien sur cet appareil.';
+  // Onglets du jeu ouverts sur cet appareil (voir device.js).
+  if (typeof BroadcastChannel === 'function') new BroadcastChannel('melovix').postMessage('effacer-appareil');
+  document.getElementById('legal-clear-status').textContent = 'C\'est fait : Melovix ne garde plus rien sur cet appareil.'
+    + (sessionClosed ? '' : ' Le serveur n\'a pas répondu : ta session y expirera au bout de 30 jours au plus.');
 });
